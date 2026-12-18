@@ -1,0 +1,43 @@
+{
+ "schema": 2,
+ "id": "op1f-1.7.3-shift-lifting-v19-drop-selectif",
+ "device": "OP-1 Field",
+ "firmware_version": "1.7.3+0",
+ "cpu": "bf703",
+ "about": [
+  "Pack shift-lifting v19 — DROP sélectif. Hook sur le CALLp do_drop @ 0x8f00a9a0 dans l'orchestrateur audio_clipboard::drop (0x8f00a4cc). Au lieu d'un do_drop plein-section (qui écrase les silences = écrase les enregistrements), appelle do_drop N fois ciblé sur chaque clip stashé par v18i.",
+  "Hypothèse : copies=0 est supporté par le framework boot_table. Si non, il faudra rebâtir avec copies=8 + re-encodage manuel du CALLp dans le room (do_drop target = 0x8f021038).",
+  "CRC-32 des 8 bytes à patcher validé contre méthode zlib (contrôle croisé sur les 2 exemples trampolines : 0x2feb443b et 0x3c2214a8 — match parfait)."
+ ],
+ "stock_sha256": "d134eb1ac7ad88e8370d988329cd5d7419f016005b1d269034f9cf7166fad0ec",
+ "stock_bytes": 2079016,
+ "module_base": "0x8d2e4234",
+ "reserved_bytes": 2097152,
+ "patches": [
+  {
+   "address": "0x8f00a9a0",
+   "length": 8,
+   "sum": "0x85ccaf5d",
+   "group": "shift-lifting",
+   "name": "Site unique d'appel de do_drop depuis audio_clipboard::drop orchestrateur (0x8f00a4cc). Les 8 bytes = [SP+0xc]=R1 (spill dst_ch) + NOP + CALLp do_drop. Notre hook recréé le spill, boucle sur les clips du stash v18i et appelle do_drop N fois ciblé."
+  }
+ ],
+ "image": [],
+ "tables": [
+  {
+   "file": "shift-lifting_v19_table.s",
+   "part": "shift-lifting-v19",
+   "symbol": "op1f_boot_table",
+   "entries": [
+    {
+     "address": "0x8f00a9a0",
+     "form": "jump",
+     "target": "op1f_shift_lifting_drop_hook",
+     "room": null,
+     "copies": 0,
+     "does": "DROP sélectif : si stash shift-lifting armé pour src_ch, boucle sur les clips → do_drop(src_ch, dst_ch, start+clip.start_rel, clip.len) N fois. Sinon fallback = 1 seul do_drop avec args d'origine. Finit par jump absolu vers 0x8f00a9a8 (code original intouché après)."
+    }
+   ]
+  }
+ ]
+}
