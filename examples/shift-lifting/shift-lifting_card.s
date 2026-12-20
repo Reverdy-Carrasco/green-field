@@ -17,7 +17,7 @@ op1f_card_shift_lifting_level:
 .global op1f_card_shift_lifting
 .type op1f_card_shift_lifting, STT_OBJECT
 op1f_card_shift_lifting:
-    .long 0x44524143, 48, 2, 26
+    .long 0x44524143, 48, 2, 27
     .ascii "shift-lifting"
     .fill 3, 1, 0
     .long shift_lifting_frame
