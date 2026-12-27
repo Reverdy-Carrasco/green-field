@@ -26,11 +26,24 @@
 //
 // On the PC (OP1F_HOST), a unit compiled without the guard's own source gets stand-ins that do nothing but clear
 // `tripped`; the guard's own test defines OP1F_GUARD_UNIT to take the real ones.
+//
+// Base 77, for PERFS's WHAT HAPPENED (the measuring unit's events, module/build_b75_usage.cpp), on the display thread:
+//   op1f_guard_moment(slot, out)   the moment of a trip that switched off a part of `slot`'s pack: the blocks over's
+//                                  mean whole, the part's level before and its mean in them, the unit's own rows' means
+//                                  in them (from the measuring unit's split of each block, op1f_usage_rows), and the
+//                                  packs that held the most of them; trips are given in their order, the oldest of that
+//                                  slot not given yet, else its newest. 1 when one is kept, else 0
+//   op1f_guard_slow(slot, least, out)   the newest call past `least` cycles of a part of `slot`'s pack (its unit's
+//                                  one-call limit): that call, the part's level before it, the whole of its block when
+//                                  the measuring unit measured it (else 0), where it ran. 1 when there is one, else 0
+// Where: a part's place (OP1F_USAGE_AT_* + 1, 0 not known) at its first call of the block: OP1F_USAGE_AT_EXTRA + the
+// extra's sound inside an extra's render, OP1F_USAGE_AT_MASTER before the live render, OP1F_USAGE_AT_ENGINE inside it
+// (the sound in play), OP1F_USAGE_AT_AFTER after it.
 
 #ifndef OP1F_BUILD_B76_GUARD_H
 #define OP1F_BUILD_B76_GUARD_H
 
-enum { OP1F_GUARD_WORDS = 8 };
+enum { OP1F_GUARD_WORDS = 12, OP1F_GUARD_MOMENT_PACKS = 8 };
 
 struct Op1fGuardPart {
     unsigned slot;                       // the card slot of the part's pack, set by its unit before its first add
@@ -49,5 +62,26 @@ extern "C" void op1f_guard_sub(Op1fGuardPart* part, unsigned took) OP1F_NAMED("o
 extern "C" void op1f_guard_rearm(Op1fGuardPart* part) OP1F_NAMED("op1f_guard_rearm");
 #endif
 extern "C" void op1f_guard_frame(void) OP1F_NAMED("op1f_guard_frame");
+
+// Base 77 (above). Cycles a block throughout.
+struct Op1fGuardMoment {
+    unsigned live;                                  // the sound in play in the last block over: 0 to 7 synth 1 to 8, 8 the drum
+    unsigned place;                                 // the part's place + 1, 0 when not known
+    unsigned total;                                 // the blocks over's mean whole block
+    unsigned from, to;                              // the part's level before them, its mean in them
+    unsigned unit[4];                               // the unit's rows' means in them: engine, effect, master effect, tape
+    unsigned packs;                                 // every pack's parts' means in them together
+    unsigned count;                                 // packs in use below, the heaviest first
+    unsigned slot[OP1F_GUARD_MOMENT_PACKS];         // their card slots (the part's own among them)
+    unsigned held[OP1F_GUARD_MOMENT_PACKS];         // what each held of them
+};
+struct Op1fGuardSlow {
+    unsigned place;                                 // the part's place + 1, 0 when not known
+    unsigned whole;                                 // its block's whole, 0 when not measured
+    unsigned from;                                  // the part's level before
+    unsigned took;                                  // the call
+};
+extern "C" unsigned op1f_guard_moment(unsigned slot, Op1fGuardMoment* out) OP1F_NAMED("op1f_guard_moment");
+extern "C" unsigned op1f_guard_slow(unsigned slot, unsigned least, Op1fGuardSlow* out) OP1F_NAMED("op1f_guard_slow");
 
 #endif

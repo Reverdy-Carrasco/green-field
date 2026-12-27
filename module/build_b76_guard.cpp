@@ -36,6 +36,15 @@
 // that held at least HELD_LEAST, 2 % of a block, and 0 for one told before that now held less), read by
 // the trips' count as a sequence word: the sound's thread writes a trip and its snapshot before it counts it, and runs
 // to its end before the display thread goes on, so a record read while the count stood still is whole.
+//
+// Base 77, the moment kept for PERFS's WHAT HAPPENED. On each over block the guard adds the unit's own rows of that
+// block (the measuring unit's split, op1f_usage_rows: engine, effect, master effect, tape) to its window sums, beside
+// the parts' over_sum; at a trip it copies into the trip's record their means, the blocks' mean whole, the sound in
+// play, the part's place, every pack's parts' sum and the OP1F_GUARD_MOMENT_PACKS slots that held the most (the part's
+// own among them). A part's place is taken at its first call of each block (W_PLACE). A part's heaviest call since its
+// first add or its last go (W_BIG, with its level, block and place then): a call past SLOW_LEAST, the lowest of the
+// units' one-call limits, asks the measuring unit for that block's whole (op1f_usage_watch). The display thread reads
+// them for the measuring unit's events (op1f_guard_moment, op1f_guard_slow).
 // Compiled for the PC with OP1F_HOST and OP1F_GUARD_UNIT defined by tools/tests/host/guard_test.cpp, which stands in for
 // the audio handler's counters, the cards, the log and the red box: tools/tests/test_b76_guard.py.
 
@@ -58,6 +67,10 @@ static const u32 GROWN_LEAST = 2000;                    // a growth of 2,000 cyc
 static const u32 TRIPS = 8;                             // the trips kept for the frame (a power of two)
 static const u32 NOT_GUARDED = 0xffffffffu;             // a part's mark: past the list's room
 static const u32 BELOW_ZERO = 0x7fffffffu;              // a block's sum above this: a taking-off whose add did not come
+static const u32 MOMENT_PACKS = OP1F_GUARD_MOMENT_PACKS; // base 77: the packs a trip's moment keeps
+static const u32 UNIT_ROWS = OP1F_USAGE_UNIT_ROWS;      // base 77: the unit's own rows of the measuring unit's split
+// Base 77: the lowest of the units' one-call limits (an engine's render, a stage's, an effect's or a wave's call).
+static const u32 SLOW_LEAST = (u32)OP1F_ENGINE_OFF < (u32)OP1F_STAGE_CYCLES_OFF ? (u32)OP1F_ENGINE_OFF : (u32)OP1F_STAGE_CYCLES_OFF;
 enum { LINE = 260, NAME = 16 };
 static const char LOG_FILE[] = "../src/main/op1f_guard.cpp";
 
@@ -78,9 +91,14 @@ enum {
     W_WINDOW = 3,           // the window of its last block
     W_WINDOW_SUM = 4,       // its cycles in that window's blocks before its last
     W_LEVEL = 5,            // its mean cycles a block in the window before
-    W_OVER = 6              // its cycles in the blocks over of the guard's window, since the last trip
+    W_OVER = 6,             // its cycles in the blocks over of the guard's window, since the last trip
+    W_PLACE = 7,            // base 77: its place + 1 at its first call of its last block
+    W_BIG = 8,              // base 77: its heaviest call since its first add or its last go
+    W_BIG_LEVEL = 9,        //          its level then
+    W_BIG_BLOCK = 10,       //          the count then
+    W_BIG_PLACE = 11        //          its place + 1 then
 };
-static_assert((u32)W_OVER < (u32)OP1F_GUARD_WORDS, "a part's words");
+static_assert((u32)W_BIG_PLACE < (u32)OP1F_GUARD_WORDS, "a part's words");
 
 #ifdef OP1F_HOST
 #define BARRIER() ((void)0)
@@ -88,7 +106,12 @@ static_assert((u32)W_OVER < (u32)OP1F_GUARD_WORDS, "a part's words");
 #define BARRIER() asm volatile("" : : : "memory")
 #endif
 
-struct Trip { u32 slot, tripped, from, most; };
+struct Trip {
+    u32 slot, tripped, from, most;
+    u32 total, live, place;                            // base 77: the moment (Op1fGuardMoment)
+    u32 unit[UNIT_ROWS], packs, count;
+    u32 top_slot[MOMENT_PACKS], top_held[MOMENT_PACKS];
+};
 
 static struct {
     u32 looked;                                        // the guard looked once: count_at and busy_at hold
@@ -97,6 +120,8 @@ static struct {
     u32 over;                                          // over blocks in it since it began or since the last trip
     u32 most;                                          // the longest of them
     u32 time;                                          // their cycles together (held at the top)
+    u32 unit_over[UNIT_ROWS];                          // base 77: the unit's rows in them together
+    u32 over_live;                                     // base 77: the sound in play in the last of them
     u32 parts;                                         // the parts in the list
     Op1fGuardPart* list[PARTS_MOST];
     volatile u32 refused;                              // the slot + 1 of the first part refused a place, 0 for none
@@ -115,6 +140,7 @@ static struct {
     u32 own_said, own_at;                              // its line said once; the clock's ms at the last
     Op1fSlotSet told;                                  // the slots the red box was told a figure above 0 for
     u32 copy[SLOTS];                                   // the snapshot read
+    u32 moment;                                        // base 77: the trip after the last moment given
 } said;
 
 static const u32 OWN_QUIET_MS = 10000;                 // the own-sound line at most once in ten seconds
@@ -131,9 +157,41 @@ static inline __attribute__((always_inline)) u32 block_sum(const Op1fGuardPart* 
 static inline __attribute__((always_inline)) void over_cleared() {
     u32 n = guard.parts;
     for (u32 k = 0; k < n; ++k) guard.list[k]->words[W_OVER] = 0;
+    for (u32 r = 0; r < UNIT_ROWS; ++r) guard.unit_over[r] = 0;
     guard.over = 0;
     guard.most = 0;
     guard.time = 0;
+}
+
+// Base 77: the trip's moment, copied: the means of the blocks over, and the packs that held the most of them, the
+// heaviest first, the part's own pack among them (in the last place when it is not one of the heaviest).
+static inline __attribute__((always_inline)) void moment_kept(volatile Trip* at, const Op1fGuardPart* gone, u32 mean_block, u32 packs) {
+    at->total = mean_block;
+    at->live = guard.over_live;
+    at->place = gone->words[W_PLACE];
+    for (u32 r = 0; r < UNIT_ROWS; ++r) at->unit[r] = guard.unit_over[r] >> OVER_SHIFT;
+    at->packs = packs;
+    u32 count = 0, own = 0;
+    for (u32 s = 0; s < SLOTS; ++s) {
+        u32 h = guard.held[s];
+        if (h == 0 || (count == MOMENT_PACKS && h <= at->top_held[MOMENT_PACKS - 1u])) continue;
+        u32 j = count < MOMENT_PACKS ? count++ : MOMENT_PACKS - 1u;
+        while (j > 0 && at->top_held[j - 1u] < h) {
+            at->top_held[j] = at->top_held[j - 1u];
+            at->top_slot[j] = at->top_slot[j - 1u];
+            --j;
+        }
+        at->top_held[j] = h;
+        at->top_slot[j] = s;
+    }
+    for (u32 j = 0; j < count; ++j)
+        if (at->top_slot[j] == gone->slot) own = 1;
+    if (!own && gone->slot < SLOTS) {
+        u32 j = count < MOMENT_PACKS ? count++ : MOMENT_PACKS - 1u;
+        at->top_slot[j] = gone->slot;
+        at->top_held[j] = guard.held[gone->slot];
+    }
+    at->count = count;
 }
 
 // The eighth over block: the part to go, marked; the trip and the snapshot kept for the frame, then counted. When the
@@ -187,6 +245,7 @@ static inline __attribute__((always_inline)) void tripping(u32 block) {
         at->tripped = tripped;
         at->from = from;
         at->most = guard.most;
+        moment_kept(at, gone, mean_block, packs);      // base 77
         gone->from = from;
         gone->tripped = tripped;
         guard.trips = t + 1u;                          // counted last: the frame's reads of the two above are whole
@@ -206,6 +265,11 @@ static inline __attribute__((always_inline)) void judged(u32 block, u32 took) {
     for (u32 k = 0; k < n; ++k) {
         Op1fGuardPart* p = guard.list[k];
         if (p->words[W_BLOCK] == block) p->words[W_OVER] += block_sum(p);
+    }
+    const Op1fUsageRows* rows = &op1f_usage_rows[block & 1u];                        // base 77: the unit's rows of that
+    if (rows->block == block) {                                                     // block, as the measuring unit split it
+        for (u32 r = 0; r < UNIT_ROWS; ++r) guard.unit_over[r] += rows->row[r];
+        guard.over_live = rows->live;
     }
     if (took > guard.most) guard.most = took;
     guard.time = guard.time + took < took ? 0xffffffffu : guard.time + took;
@@ -228,6 +292,31 @@ static inline __attribute__((always_inline)) u32 enrolled(Op1fGuardPart* part) {
     }
     part->words[W_MARK] = k + 1u;
     return k + 1u;
+}
+
+// Base 77: a part's place now, in the block whose count is `count` (module/build_b75_usage_add.h's words): inside an
+// extra's render, before the live render (the master's), inside it (the sound in play: ENGINE stands for both its rows)
+// or after it.
+static inline __attribute__((always_inline)) u32 place_now(u32 count) {
+    u32 extra = op1f_usage_extra_now;
+    if (extra != 0) return (u32)OP1F_USAGE_AT_EXTRA + ((extra - 1u) & 15u);
+    u32 word = op1f_usage_phase;
+    u32 phase = ((word ^ (count << 2)) >> 2) == 0 ? (word & 3u) : (u32)OP1F_USAGE_PHASE_BEFORE;
+    return phase == (u32)OP1F_USAGE_PHASE_BEFORE ? (u32)OP1F_USAGE_AT_MASTER
+         : phase == (u32)OP1F_USAGE_PHASE_LIVE ? (u32)OP1F_USAGE_AT_ENGINE : (u32)OP1F_USAGE_AT_AFTER;
+}
+
+// Base 77: a part's heaviest call so far, with its level, block and place; past SLOW_LEAST the measuring unit is asked
+// for that block's whole.
+static inline __attribute__((always_inline)) void big_kept(u32* w, u32 took, u32 count) {
+    w[W_BIG] = took;
+    w[W_BIG_LEVEL] = w[W_LEVEL];
+    w[W_BIG_BLOCK] = count;
+    w[W_BIG_PLACE] = w[W_PLACE];
+    if (took > SLOW_LEAST) {
+        op1f_usage_watch[1] = 0;
+        op1f_usage_watch[0] = count + 1u;
+    }
 }
 
 // The guard's look, then the part's own fold and its add (`adding`) or its taking-off.
@@ -258,9 +347,14 @@ static inline __attribute__((always_inline)) void step(Op1fGuardPart* part, u32 
         w[W_WINDOW_SUM] = window_sum;
         w[W_BLOCK] = count;
         w[W_SUM] = 0;
+        w[W_PLACE] = place_now(count) + 1u;             // base 77
     }
-    if (adding) w[W_SUM] += took;
-    else w[W_SUM] -= took;
+    if (adding) {
+        w[W_SUM] += took;
+        if (took > w[W_BIG]) big_kept(w, took, count);  // base 77: one compare
+    } else {
+        w[W_SUM] -= took;
+    }
 }
 
 extern "C" void op1f_guard_add(Op1fGuardPart* part, unsigned took) { step(part, took, 1u); }
@@ -427,4 +521,66 @@ extern "C" void op1f_guard_frame() {
     }
     if (said.held != made) tell_held();
     tell_own();
+}
+
+// Base 77: the moment of a trip that switched off a part of `slot`'s pack, for the measuring unit's events: the oldest
+// trip of that slot after the last one given (the units say their lines in the order of the trips), else its newest
+// still kept; read while the trips' count stood still (a record written over while read is taken again once).
+extern "C" unsigned op1f_guard_moment(unsigned slot, Op1fGuardMoment* out) {
+    for (u32 tries = 0; tries < 2u; ++tries) {
+        u32 made = guard.trips;
+        u32 back = made < TRIPS ? made : TRIPS;
+        u32 first = made - back;
+        u32 from = made - said.moment <= back ? said.moment : first;
+        u32 found = 0, at = 0;
+        for (u32 k = from; k != made && !found; ++k)
+            if (guard.trip[k & (TRIPS - 1u)].slot == slot) found = 1, at = k;
+        for (u32 k = made; k != first && !found;) {
+            --k;
+            if (guard.trip[k & (TRIPS - 1u)].slot == slot) found = 1, at = k;
+        }
+        if (!found) return 0;
+        volatile Trip* t = &guard.trip[at & (TRIPS - 1u)];
+        out->live = t->live;
+        out->place = t->place;
+        out->total = t->total;
+        out->from = t->from;
+        out->to = t->tripped;
+        for (u32 r = 0; r < UNIT_ROWS && r < 4u; ++r) out->unit[r] = t->unit[r];
+        out->packs = t->packs;
+        u32 count = t->count < MOMENT_PACKS ? t->count : MOMENT_PACKS;
+        for (u32 j = 0; j < count; ++j) {
+            out->slot[j] = t->top_slot[j];
+            out->held[j] = t->top_held[j];
+        }
+        out->count = count;
+        BARRIER();
+        if (guard.trips - at > TRIPS) continue;        // written over while it was read
+        if (at + 1u > said.moment) said.moment = at + 1u;
+        return 1;
+    }
+    return 0;
+}
+
+// Base 77: the newest call past `least` of a part of `slot`'s pack (a part its unit switched off for it is called no
+// more, so its words stand still): that call, the part's level before it, the whole of its block when the measuring
+// unit measured it for the guard's watch (read while the watch stood still), its place.
+extern "C" unsigned op1f_guard_slow(unsigned slot, unsigned least, Op1fGuardSlow* out) {
+    const Op1fGuardPart* best = 0;
+    u32 n = guard.parts;
+    for (u32 k = 0; k < n; ++k) {
+        const Op1fGuardPart* p = guard.list[k];
+        if (p->slot != slot || p->words[W_BIG] <= least) continue;
+        if (best == 0 || (int)(p->words[W_BIG_BLOCK] - best->words[W_BIG_BLOCK]) > 0) best = p;
+    }
+    if (best == 0) return 0;
+    out->took = best->words[W_BIG];
+    out->from = best->words[W_BIG_LEVEL];
+    out->place = best->words[W_BIG_PLACE];
+    u32 watched = op1f_usage_watch[0];
+    BARRIER();
+    u32 whole = op1f_usage_watch[1];
+    BARRIER();
+    out->whole = op1f_usage_watch[0] == watched && watched == best->words[W_BIG_BLOCK] + 1u ? whole : 0u;
+    return 1;
 }

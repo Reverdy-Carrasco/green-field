@@ -1,0 +1,25 @@
+{
+  "id": "outpost",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Launch a note into a constellation of stereo echoes. Distinct taps drift into moving washes and long, dark trails.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/outpost.pack",
+  "version": 13,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/outpost.png"
+  },
+  "manual": {
+    "path": "manuals/outpost/manual.md"
+  },
+  "changes": {
+    "path": "changes/outpost.json"
+  }
+}

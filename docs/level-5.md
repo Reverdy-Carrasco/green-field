@@ -59,9 +59,29 @@ The pack tool rejects invalid asks at build time. The base re-validates every as
 - **On name collisions, the pack whose filename sorts earlier wins.** The later pack still loads, without that sequencer.
 - Up to 16 pack sequencers can be registered across all packs; the 17th is ignored.
 
-Pack sequencers are appended after the seven stock sequencers, ordered by pack filename and then by ask order within each card. The firmware assigns numeric IDs dynamically at boot and persists selections by name. Setting `"synth_only": true` omits the sequencer from the drum sequencer list.
+Pack sequencers are appended after the seven stock sequencers, ordered by pack filename and then by ask order within each card. The firmware assigns numeric IDs dynamically at boot and persists selections by name.
 
 Note: the sequencer list has not been tested on hardware with more than eight rows.
+
+**A label in the list (base 82).** `"label": "v-echo"` shows `v-echo` in the sequencer list in place of the name. The tool puts it at the end of the table (64 bytes; the label at +48), and the label takes the name's characters (no space). The label is what the list shows; everything else keeps the name: the saved sound or choice, other packs' lookups, the log's other lines. A label must be 1–15 characters of those the name takes. The base leaves it aside, logs a line and shows the name instead in two cases: the label is not in order, or it matches the text of another row in the same list (a stock row, another pack's name, or a label registered earlier). The pack tool refuses such a label at build time, as far as it can see: the stock rows, and the card's own asks. A table without a label, or a base before 82 (which reads only the bytes it knows), shows the name. The base knows its own rows by their number (`id`), never by the text they show. The firmware keeps saving the owner's choice as the name. When it looks up a sequencer by the text of its row, the base answers to the label as well as the name. The log's registration line ends `, shown as '<label>'`. A refused label gets its own line: `seq: the label '<label>' of '<name>' of '<pack>' is left aside: ...`.
+
+### Which instrument it is for
+
+`"for"` in the ask says which lists the sequencer is in:
+
+| `"for"` | The synth's list | The drum's list | |
+| --- | --- | --- | --- |
+| `"both"`, or not said | yes | yes | |
+| `"synth"` | yes | no | The same as `"synth_only": true`, which keeps working. Every base knows it |
+| `"drum"` | no | yes | From base 86. An older base does not read it and shows the sequencer in both lists |
+
+For a drum sequencer: `{ "kind": "sequencer", "name": "hats", "for": "drum", "tick": "hats_tick", "key": "hats_key" }`.
+
+- The pack tool refuses a `synth_only` that says something else than `for`. Use one of the two.
+- `"drum"` is a word behind the label at the end of the table (68 bytes; `OP1F_SEQ_DRUM_ONLY` at +64, and the label's sixteen bytes 0 where there is none). It is not a bit of `head.flags`: a base leaves a sequencer with a flag it does not know out of both lists.
+- An update of your pack may make a sequencer drum only that an owner uses on the synth. At the next start the synth is on `endless`, the unit's own, and the log says `seq: the synth was set to '<name>', which is for the drum only: it has another now`. The drum keeps it if it was set to it. The same holds for the drum when a sequencer becomes synth only.
+- The base never calls a drum only sequencer for the synth (`host` 0). On a base before 86 the owner can still pick it there, so do nothing harmful when `host` is 0.
+- A host pack may play a guest only on the instrument the guest is for: `op1f_guest_tick`, `op1f_guest_key` and `op1f_guest_run` answer `OP1F_BAD_NAME` on the other.
 
 ## The five functions
 
@@ -261,6 +281,25 @@ The firmware saves the selected sequencer by name. The base also mirrors that se
 
 **One edge case where your sequencer is restored unexpectedly:** if the user selects `endless` while both your pack **and the base** are uninstalled, the base cannot observe that change. When both are reinstalled, the base sees `endless` alongside your sequencer's name in `user/pf/.seq` and switches back to yours.
 
+## Hosting other packs' sequencers
+
+A sequencer may play other packs' sequencers as parts of its own (a train of cars, each car another pack's sequencer). It never calls another pack's table itself; it asks the base, which calls the guest as it calls a chosen sequencer and hands the notes the guest begins and ends to the host's sink instead of the instrument. The guest runs as built and knows nothing of it. The full rules are in `module/build_r6e_card.h`, "Sequencers hosted by a sequencer".
+
+- `op1f_seq_other(card, which)`: the other packs' sequencers, one by one (`0` past the last).
+- `op1f_guest_tick`, `op1f_guest_key`, `op1f_guest_run`: one call of the guest's `tick`, `key` or `run`, its notes to your sink (`Op1fNoteSink`). Only from inside your own `tick`, `key`, `run`, `octave` or input function; `OP1F_NOT_NOW` otherwise, `OP1F_BUSY` while the guest is chosen for an instrument or in another hosted call, while two hosted calls are running already (a host whose sink calls another guest, as a train of hosted cars does: two levels at once at most), or while the base has too few call records free (each hosted level takes two of the table's eight, and three are kept for other threads' calls; the two hosted calls at once are counted over all threads, so a guest's key or run from another thread can answer `OP1F_BUSY` while a two-level tick runs). A guest that answers `OP1F_BUSY` was not called: the note it would have played is yours to play or drop. A hosted tick counts for the usage page as a sequencer's own tick does. Notes your sink plays on with `op1f_note_on` are yours, and the base ends them when your sequencer stops.
+- `op1f_guest_bends(card)`: from then on a guest's `op1f_note_bend` inside a hosted call reaches your sink as `OP1F_NOTE_BENDS`, the cents (`-4800` to `4800`) in `velocity`, and a guest's `op1f_note_on_at` as a begin followed by such a bend (without it, a guest's bend answers `0` and its `op1f_note_on_at` begins a plain note). A guest that tunes its notes (a maqam) needs it.
+- `op1f_guest_show(card, guest)`: while your sequencer is chosen and its screen is up, the guest's own page stands in for the sequencer's screen in place of yours, with the keys and knobs; `guest` `0`, or leaving the screen, gives your page back.
+
+An older base has none of them. Import the mark `op1f_seqhost_1` and the names weakly, and play no guest while the mark's address is `0`:
+
+```cpp
+extern "C" const unsigned op1f_seqhost_1 OP1F_NAMED("op1f_seqhost_1") __attribute__((weak));
+extern "C" const Op1fSequencer* op1f_seq_other(const Op1fCard*, unsigned) OP1F_NAMED("op1f_seq_other") __attribute__((weak));
+const Op1fSequencer* guest = (&op1f_seqhost_1 != 0) ? op1f_seq_other(&card, 0) : 0;
+```
+
+A pack in a repository of its own declares these itself (with `OP1F_NAMED`, as the examples of `op1f_key_pass_1` and `op1f_sub_folders_1` do), without `module/build_r6e_card.h`.
+
 ## Your sequencer's settings
 
 Store sequencer settings and patterns in your pack's own folder ([level 3](base.md#level-3-folders-files-and-text)), reading them in your frame function into shared words. Never write to the base's internal files or stock firmware settings. `echo` stores its two parameters in `echo.bin` inside a hidden folder (not visible in disk mode). It reads the file on its first frame and writes it once values have changed and remained steady for one second, or when its page closes—and never while disk mode is open.
@@ -297,10 +336,11 @@ If you track active notes, treat the set as an upper bound and clear it whenever
 
 | Log prefix | Meaning |
 | --- | --- |
-| `seq: '<name>' of '<pack>' is in the list of sequencers as number <n>` | Assigned sequencer index, logged once at boot |
+| `seq: '<name>' of '<pack>' is in the list of sequencers as number <n>, for the synth and the drum` | Assigned sequencer index and the instruments it is for, logged once at boot |
 | `seq: '<pack>' asks for a sequencer '<name>', which ...: left aside` | Reason a sequencer ask was rejected |
 | `seq: the synth's sequencer is '<name>'` | Active sequencer changed (or `the drum's` for drum) |
 | `seq: '<name>' put back for the synth` | Sequencer restored after a boot without the pack |
+| `seq: the synth was set to '<name>', which is for the drum only: it has another now` | Base 86: the saved choice is not for that instrument (or `the drum`, for one that is synth only) |
 | `seq: '<name>' this period:` | Periodic summary: ticks, keys (consumed), notes on/off, notes cleaned up on stop, and refused calls |
 | `page: '<pack>' stands in for the sequencer's screen of the synth` | Stand-in page activated (closing also logs the reason) |
 | `page: the unit's own notice drawn over the page of '<pack>', the page darkened under it` | Stock SEQ OFF overlay rendered over your page |
@@ -346,7 +386,7 @@ Before level 5, a sequencer pack had to patch firmware code directly: the player
 | Custom note queue drained with interrupts disabled | Guard data shared between `key` and `tick` with `op1f_mask` / `op1f_unmask`, and call note helpers after unmasking |
 | Retriggering a note shared between chords | Same rule: call `op1f_note_off`, then `op1f_note_on` (the base rejects duplicate note-ons) |
 | Storing settings in a stock player's struct | Pack folder (level 3) or [level 7](level-7.md) |
-| `synth_only` in the catalog entry | `"synth_only": true` in the sequencer ask |
+| `synth_only` in the catalog entry | `"for": "synth"` in the sequencer ask (or `"synth_only": true`) |
 | Firmware logger | `op1f_log`, called from your frame function only |
 
 4. **Update the recipe**: set card level to 5, declare the sequencer ask with your callback symbols, and list any folders you need. Regenerate the card source with the pack tool ([the base](base.md), "The card").

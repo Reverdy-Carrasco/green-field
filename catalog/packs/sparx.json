@@ -5,13 +5,13 @@
   "categories": [
     "effects"
   ],
-  "description": "A stereo drive that folds into a resonant filter, moved by an envelope and an LFO. After the Kinotone Sparks; not affiliated.",
+  "description": "Stereo wavefolding drive with a resonant filter, envelope follower and LFO. Inspired by the Kinotone Sparks. Independent pack.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "b79cc6b432c09bd78247678acaeb118ac16ac5b5",
+  "commit": "9c2748b533e6e98f26d86258849dc582d26843ac",
   "path": "sparx/sparx.pack",
-  "sha256": "1ad1945e1206efbbcedbb91931325bd3d5f33717afcaec470f587013281c1eaa",
-  "bytes": 59284,
-  "version": 1,
+  "sha256": "b3e4bad6dc364557613a40d0dbafc6a85cd6967534b4689a6a0a1c155773e7ef",
+  "bytes": 78224,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],

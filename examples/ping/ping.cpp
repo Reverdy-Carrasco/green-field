@@ -3,7 +3,7 @@
 // was) including the header of level 10, module/build_r6e_card.h, which declares op1f_param_heard and its mark, in
 // place of declaring the helper by hand, and the words on where the unit's lists of effects show it mended:
 // among the unit's own effects, by name.
-// Its code is version 2's. What version 2 said follows and holds, but where these words say otherwise.
+// Its code is version 3's. What version 2 said follows and holds, but where these words say otherwise.
 //
 // Step R6d (base 30), the example pack `ping`, version 2: version 1 (the source of ping 1, which stays as it was)
 // with its page drawing each value as the sound plays it (level 10's op1f_param_heard: an LFO aimed at a value moves
@@ -31,6 +31,12 @@
 //   and no knob: the unit turns the values, and the page shows where they are.
 //   Switched off, its echoes ring out (the flag OP1F_EFFECT_TAILS): what is in the lines keeps coming back, softer
 //   each time, and nothing new goes in. Once the lines are silent it does nothing at all.
+//   On a host's wagons (a train's wagons, a mixer's lanes): each wagon plays its own ping with its own four values, its
+//   own lines and its own page. The recipe says "wagons": true (docs/level-8.md, "Your effect on a wagon"), so the base
+//   hands each instance its own place, OP1F_PLACE_HOSTED + n (n 0 to 63): `place` in `process` and `reset`, `where` in
+//   `shown` and in op1f_param_heard, and its own megabyte of working memory. The pack keeps nothing by place: no table
+//   sized for the unit's seventeen places, and no setting beside the four values, so there is nothing to keep per
+//   wagon with OP1F_KEEP_HOSTED. Each place said in the log is a sound, the master or a wagon by its instance's number.
 //
 // The echo, for each frame (a and b are what the left and the right line hold `delay` frames back):
 //   in               the mean of the two sides; nothing while the effect is switched off
@@ -225,19 +231,23 @@ static void paint_centred(void* canvas, int middle, int y, const char* text, uns
     op1f_paint_text(canvas, middle - (((6 * characters - 1) * scale) >> 1), y, text, colour, scale);
 }
 
+// A place as the log says it: synth 1 to 8, drum 1 to 8, the master, or a host's wagon by its instance's number n (0 to
+// 63, the base's number, not the wagon's place on the train).
 static const char* place_said(u32 where, char* out) {
-    if (where >= (u32)OP1F_PLACE_MASTER) return "the master";
-    const char* host = where >= (u32)OP1F_PLACE_DRUM ? "drum " : "synth ";
+    if (where >= (u32)OP1F_PLACE_MASTER && where < (u32)OP1F_PLACE_HOSTED) return "the master";
+    u32 hosted = where >= (u32)OP1F_PLACE_HOSTED;
+    const char* host = hosted ? "wagon " : where >= (u32)OP1F_PLACE_DRUM ? "drum " : "synth ";
     u32 at = 0;
     while (host[at]) { out[at] = host[at]; ++at; }
-    number_text(out + at, (where & 7u) + 1u);
+    number_text(out + at, hosted ? (where - (u32)OP1F_PLACE_HOSTED) & 127u : (where & 7u) + 1u);
     return out;
 }
 
 // A line when the page comes onto the screen, goes, or the effect is switched on or off under it: the first sixteen.
+// The place takes seven bits: a wagon's (32 to 95) is told apart from a sound's.
 static void say_page(u32 how, u32 where) {
     u32 up = how & (u32)OP1F_SHOWN_UP, off = how & (u32)OP1F_SHOWN_OFF;
-    u32 said = up ? (up | off | ((where & 31u) << 4)) : 0u;
+    u32 said = up ? (up | off | ((where & 127u) << 4)) : 0u;
     if (said == page.said) return;
     page.said = said;
     if (++page.lines > (u32)SAID_MOST) return;

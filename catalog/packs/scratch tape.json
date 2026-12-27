@@ -1,0 +1,25 @@
+{
+  "id": "scratch tape",
+  "author": "Faust",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "A draft tape behind each of your tapes: tap tape to go there, try things out, tap again to come back.",
+  "repository": "https://github.com/LaP0573/open-field-packs",
+  "follow": "main",
+  "path": "scratch tape.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "scratch tape/picture.png"
+  },
+  "changes": {
+    "path": "scratch tape/changes.json"
+  },
+  "manual": {
+    "path": "scratch tape/manual.md"
+  }
+}

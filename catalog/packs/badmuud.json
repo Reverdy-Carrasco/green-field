@@ -5,13 +5,13 @@
   "categories": [
     "effects"
   ],
-  "description": "Dark reverb, echoes and pitch grains beside a five-station radio looper, with Glue. After the Chase Bliss Bad Mood; not affiliated.",
+  "description": "Dark reverb, echoes, pitch grains and Glue beside a five-station Radio looper. Inspired by the Chase Bliss Bad Mood. Independent pack.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "b79cc6b432c09bd78247678acaeb118ac16ac5b5",
+  "commit": "9c2748b533e6e98f26d86258849dc582d26843ac",
   "path": "badmuud/badmuud.pack",
-  "sha256": "85b48cb9802c00540646261c5c84a01d89d0d710bc43523cc87c41603e0fab75",
-  "bytes": 62408,
-  "version": 1,
+  "sha256": "f8a1451bbebbda5bf38379437ef320465ee48b4fd1cd7f9cd05cdfdc88f45551",
+  "bytes": 86168,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],

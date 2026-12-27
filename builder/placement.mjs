@@ -74,9 +74,26 @@ export const USB_BASE = 6920;
 export const USB_WITH_COMPUTER = 9544;
 
 // The free rest at the heap's top when the mount begins: 96 after a start that asks nothing before it,
-// 2768 when the charging-wait USB stack ran first. Above ~30 batches both give the same buffer modulo 32.
+// 2768 when the charging-wait USB stack ran first. Above ~30 batches these two give the same buffer modulo 32. They
+// are the two seen on one unit with one kind of computer: another rest, or another amount above the mount, moves the
+// buffer at any disk size, and a listing cannot show it. That is what PLACES is for (below).
 export const START_REST = 96;
 export const SEEN_RESTS = [96, 2768];
+
+// The places a plan can aim the buffer at, in the order the page tries them. The first is the model's own answer, a
+// multiple of 32. When a write stops there anyway, something moved the buffer by an amount the listing doesn't show
+// and that stays the same from one try to the next; the next try aims the model's buffer 8 bytes lower, then 16, then
+// 24, so that one of the four lands whatever that amount is (the buffer moves in steps of 8). 24 comes first after 0:
+// the model's one other known case stands 8 higher. A place other than the first is reached with a pad file whose
+// size puts the model's buffer there.
+export const PLACES = Object.freeze([0, 24, 16, 8]);
+
+// The place `by` places on from `place` in that order (-1 goes back one), going round after four.
+export function nextPlace(place, by = 1) {
+  if (!PLACES.includes(place) || !Number.isInteger(by)) throw new Error("no place " + place + " to go on from by " + by);
+  const n = PLACES.length;
+  return PLACES[(((PLACES.indexOf(place) + by) % n) + n) % n];
+}
 
 // ---- integer helpers (JS bitwise is 32-bit signed; heap addresses exceed 2^31, so use arithmetic) ----
 
@@ -377,17 +394,19 @@ export function plainBuffer(mountEnd, withComputer = true) {
 // The buffer and whether it passes, for one listing's counts, over the power-on cases the unit shows.
 // With a computer on the cable (the browser), and on any populated volume (above ~30 batches), the two
 // rests agree, so `pass` is the honest verdict. `perRest` is there for the thin-volume case.
-// `bootloader` is required: the unit's version, one of BOOTLOADERS.
-export function placement(counts, { bootloader, withComputer = true, rests = SEEN_RESTS } = {}) {
+// `bootloader` is required: the unit's version, one of BOOTLOADERS. `place` is where the model's buffer must stand
+// modulo 32 for `pass` (one of PLACES; 0, the write landing as the model sees it, unless a write stopped before).
+export function placement(counts, { bootloader, withComputer = true, rests = SEEN_RESTS, place = 0 } = {}) {
   bootloader = bootloaderVersion(bootloader);
+  if (!PLACES.includes(place)) throw new Error("a plan aims at one of the places " + PLACES.join(", ") + ", and was given " + place);
   const perRest = rests.map((rest) => {
     const end = mountEndFor(counts.nodeBatches, counts.recordBatches, { bootloader, rest });
     const buffer = plainBuffer(end, withComputer);
     return { rest, mountEnd: end, buffer, mod: buffer % ALIGN_WANTED };
   });
-  const pass = perRest.every((r) => r.mod === 0);
-  const anyPass = perRest.some((r) => r.mod === 0);
-  return { perRest, pass, anyPass, agree: new Set(perRest.map((r) => r.mod)).size === 1 };
+  const pass = perRest.every((r) => r.mod === place);
+  const anyPass = perRest.some((r) => r.mod === place);
+  return { perRest, pass, anyPass, place, agree: new Set(perRest.map((r) => r.mod)).size === 1 };
 }
 
 // ---- the pad file: a size that lands the buffer on a 32-byte boundary ----
@@ -403,7 +422,7 @@ function marginOf(count) { return PER_BATCH - (((count - 1) % PER_BATCH) + 1); }
 // and then, and either edge can move the write, so a safe pad keeps both away from an edge; `marginNodes`
 // and `marginRecords` report the headroom. Returns null if nothing in range passes (not expected on a real
 // volume). `step` and `max` bound the search; the defaults cover the sizes the unit has taken.
-export function recommendPad(counts, { bootloader, withComputer = true, rests = SEEN_RESTS, minBytes = 1_000_000,
+export function recommendPad(counts, { bootloader, withComputer = true, rests = SEEN_RESTS, place = 0, minBytes = 1_000_000,
   maxBytes = 40_000_000, step = 100_000, minMarginRecords = 3 } = {}) {
   bootloader = bootloaderVersion(bootloader);
   let best = null, fallback = null;
@@ -411,7 +430,7 @@ export function recommendPad(counts, { bootloader, withComputer = true, rests = 
     const nodes = counts.nodes + fileTnodes(bytes);
     const records = counts.records + 1;                 // the pad is one more record
     const next = { ...counts, nodes, records, nodeBatches: batchesOf(nodes), recordBatches: batchesOf(records) };
-    if (!placement(next, { bootloader, withComputer, rests }).pass) continue;
+    if (!placement(next, { bootloader, withComputer, rests, place }).pass) continue;
     const marginNodes = marginOf(nodes), marginRecords = marginOf(records);
     if (marginNodes === 0) continue;                     // never land on the ambiguous node-batch edge
     const candidate = { bytes, counts: next, marginNodes, marginRecords };

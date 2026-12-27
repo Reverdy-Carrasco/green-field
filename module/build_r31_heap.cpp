@@ -43,7 +43,8 @@
 // frame over everything, in a box of the field palette's red at the fixed corner (NOTICE_LEFT, NOTICE_TOP); when it
 // ends, the cards unit is asked to draw a held page whole again (op1f_cards_redraw_whole), so that no held picture keeps
 // it. Base 70: op1f_heap_notice_end says where the notice ends while it is up, for the lost-place box
-// (module/build_b70_lost.cpp), which stands under it then.
+// (module/build_b70_lost.cpp), which stands under it then. Base 84: op1f_notice_say puts other words of the base's
+// own there for as long (module/build_b84_map_whole.cpp); one notice at a time, the newest.
 //
 // The real free memory (op1f_heap_line, the `os heap:` line, at once; module/build_r2_measure.cpp calls it every 16th
 // second as its line 13): the top chunk, the designated
@@ -117,12 +118,13 @@ static const char* const CUT_WORDS[CUTS] = { "", "; walk cut: pointer", "; walk 
 enum { NOTICE_LEFT = 30, NOTICE_TOP = 3, NOTICE_PAD_X = 4, NOTICE_PAD_Y = 3, NOTICE_SCALE = 1, NOTICE_MS = 5000 };
 enum { GLYPH_TALL = 7, ADVANCE = 6, WIDE = 480, TALL = 224, LAST_X = WIDE - 1 };
 static const char NOTICE_TEXT[] = "LOW MEMORY";
-static const u32 NOTICE_CHARS = sizeof(NOTICE_TEXT) - 1;
-static const int NOTICE_WIDE = ((int)NOTICE_CHARS * (int)ADVANCE - 1) * (int)NOTICE_SCALE + 2 * (int)NOTICE_PAD_X;
+enum { NOTICE_MOST = 32 };                               // the longest words, in signs
+static constexpr int notice_wide(int signs) { return (signs * (int)ADVANCE - 1) * (int)NOTICE_SCALE + 2 * (int)NOTICE_PAD_X; }
+static const int NOTICE_WIDE = notice_wide((int)sizeof(NOTICE_TEXT) - 1);
 static const int NOTICE_TALL = (int)GLYPH_TALL * (int)NOTICE_SCALE + 2 * (int)NOTICE_PAD_Y;
 static const unsigned NOTICE_RED = OP1F_COLOUR(0xe5, 0x28, 0x17);      // the field palette's red (its knob's)
 static const unsigned NOTICE_LIGHT = OP1F_COLOUR(0xff, 0xff, 0xff);
-static_assert(NOTICE_LEFT + NOTICE_WIDE <= WIDE && NOTICE_TOP + NOTICE_TALL <= TALL, "the notice inside the screen");
+static_assert(NOTICE_LEFT + notice_wide(NOTICE_MOST) <= WIDE && NOTICE_TOP + NOTICE_TALL <= TALL, "the notice inside the screen");
 
 static const char LOG_FILE[] = "../src/main/op1f_heap.cpp";
 static const char MEASURE_FILE[] = "../src/main/op1f_cfw.cpp";   // the `os heap:` line keeps the measure unit's tag, line 13
@@ -144,6 +146,7 @@ static struct {
     u32 seen;                        // steps already said
     u32 until;                       // the clock's ms at which the notice ends
     u32 showing;                     // 1 while the notice is up
+    const char* words;               // its words
     u32 least_top;                   // the least top chunk seen at a frame, in bytes
     u32 least_seen;                  // 1 once one was seen
 } shown;
@@ -345,9 +348,21 @@ static void fill(u16* canvas, int x, int y, int w, int h, u16 colour) {
     }
 }
 
-static void paint_notice(u16* canvas) {
-    fill(canvas, NOTICE_LEFT, NOTICE_TOP, NOTICE_WIDE, NOTICE_TALL, (u16)NOTICE_RED);
-    op1f_paint_text_base(canvas, NOTICE_LEFT + NOTICE_PAD_X, NOTICE_TOP + NOTICE_PAD_Y, NOTICE_TEXT, NOTICE_LIGHT, NOTICE_SCALE);
+static void paint_notice(u16* canvas, const char* words) {
+    int signs = 0;
+    while (signs < (int)NOTICE_MOST && words[signs]) ++signs;
+    fill(canvas, NOTICE_LEFT, NOTICE_TOP, notice_wide(signs), NOTICE_TALL, (u16)NOTICE_RED);
+    op1f_paint_text_base(canvas, NOTICE_LEFT + NOTICE_PAD_X, NOTICE_TOP + NOTICE_PAD_Y, words, NOTICE_LIGHT, NOTICE_SCALE);
+}
+
+// The notice with these words, from now for NOTICE_MS, in place of one that is up. `words` is kept, not copied. The
+// display thread, before op1f_heap_frame.
+extern "C" void op1f_notice_say(const char* words) OP1F_NAMED("op1f_notice_say");
+extern "C" void op1f_notice_say(const char* words) {
+    if (shown.showing && shown.words != words && REDRAW_WHOLE_THERE) op1f_cards_redraw_whole();      // nothing of longer words kept
+    shown.words = words;
+    shown.until = op1f_ms() + (u32)NOTICE_MS;
+    shown.showing = 1;
 }
 
 // Once a frame, from op1f_on_frame after the cards' frame work: the least top seen, a new step's line and the notice.
@@ -369,8 +384,7 @@ extern "C" void op1f_heap_frame(u16* fb) {
                   "free after %u KiB in %u pieces, largest %u KiB%s",
                   step >> 10, block, request, alignment, steps, since, given >> 10, RESERVE_BYTES >> 10,
                   w.free >> 10, w.pieces, w.largest >> 10, CUT_WORDS[w.cut < (u32)CUTS ? w.cut : (u32)CUT_PLACE]);
-        shown.until = op1f_ms() + (u32)NOTICE_MS;
-        shown.showing = 1;
+        op1f_notice_say(NOTICE_TEXT);
     }
     if (!shown.showing) return;
     if ((int)(op1f_ms() - shown.until) >= 0) {
@@ -378,7 +392,7 @@ extern "C" void op1f_heap_frame(u16* fb) {
         if (REDRAW_WHOLE_THERE) op1f_cards_redraw_whole();
         return;
     }
-    if (fb) paint_notice(fb);
+    if (fb) paint_notice(fb, shown.words);
 }
 
 // Base 70: the first row under the notice while it is up, 0 while it is not, so that the lost-place box

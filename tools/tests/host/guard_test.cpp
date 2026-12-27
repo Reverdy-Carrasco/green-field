@@ -56,6 +56,11 @@ extern "C" void op1f_lost_cycles(unsigned slot, const char* pack, unsigned cycle
 #include "../../../module/build_b76_guard.cpp"
 
 volatile unsigned op1f_usage_audio[3];                  // op1f_audio: the audio handler's cycles, blocks and longest block
+Op1fUsageRows op1f_usage_rows[2];                       // base 77: the measuring unit's split of each block, by count & 1
+volatile unsigned op1f_usage_watch[2];                  // the block the guard watches + 1, its whole
+volatile unsigned op1f_usage_phase;                     // (count << 2) | phase around the live render
+volatile unsigned op1f_usage_extra_now;                 // base 59's extra sound + 1 while it renders
+static u32 rows_now[4], live_now, rows_on;              // base 77: written into op1f_usage_rows for each block of `blocks`
 
 static int failures, cases;
 #define CHECK(c) do { if (!(c)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
@@ -94,12 +99,27 @@ static void fresh_start() {
     mock_ms = 5000;
     extra[0] = extra[1] = 0;
     extra_took[0] = extra_took[1] = 0;
+    memset(op1f_usage_rows, 0, sizeof op1f_usage_rows);
+    op1f_usage_watch[0] = op1f_usage_watch[1] = 0;
+    op1f_usage_phase = 0;
+    op1f_usage_extra_now = 0;
+    memset(rows_now, 0, sizeof rows_now);
+    live_now = 0;
+    rows_on = 0;
 }
 
 // `many` blocks, each of `time` cycles: the calls of A, B and C (0: not called) on the sound's thread, then the
 // handler's counters after the block.
 static void blocks(u32 many, u32 time, u32 a, u32 b, u32 c) {
     for (u32 n = 0; n < many; ++n) {
+        if (rows_on) {                                  // base 77: the measuring unit's split of this block
+            u32 count = op1f_usage_audio[OP1F_AUDIO_COUNT];
+            Op1fUsageRows* r = &op1f_usage_rows[count & 1u];
+            r->block = count;
+            r->live = live_now;
+            for (u32 k = 0; k < 4u; ++k) r->row[k] = rows_now[k];
+            op1f_usage_phase = count << 2 | (u32)OP1F_USAGE_PHASE_LIVE;   // the parts in the live render
+        }
         if (a) op1f_guard_add(A, a);
         if (b) op1f_guard_add(B, b);
         if (c) op1f_guard_add(C, c);
@@ -424,6 +444,84 @@ int main() {
         frame();
         CHECK(line_count == 8);
         CHECK(strstr(lines[0], "switched off, 1003 cycles") != 0 && strstr(lines[7], "switched off, 1010 cycles") != 0);
+    }
+    {
+        CASE("base 77: a trip keeps its moment: the blocks over's mean whole, the unit's rows of the measuring unit's split, "
+             "the part's level and mean, the packs that held the most, the part's place in the live render");
+        fresh_start();
+        levels_set(300000u, 20000u, 0);
+        rows_on = 1;
+        live_now = 2;                                   // synth 3 in play
+        rows_now[0] = 100000u; rows_now[1] = 40000u; rows_now[2] = 30000u; rows_now[3] = 8000u;
+        blocks(7, 560000u, 300000u, 250000u, 0);
+        blocks(1, 570000u, 300000u, 250000u, 0);
+        blocks(1, 330000u, 300000u, 20000u, 0);
+        CHECK(B->tripped == 250000u && guard.trips == 1);
+        CHECK(guard.unit_over[0] == 0 && guard.unit_over[1] == 0);     // begun again with the count
+        Op1fGuardMoment m;
+        memset(&m, 0, sizeof m);
+        CHECK(op1f_guard_moment(1, &m) == 1);
+        CHECK(m.total == (7u * 560000u + 570000u) >> 3);
+        CHECK(m.from == 20000u && m.to == 250000u);
+        CHECK(m.unit[0] == 100000u && m.unit[1] == 40000u && m.unit[2] == 30000u && m.unit[3] == 8000u);
+        CHECK(m.live == 2u && m.place == (u32)OP1F_USAGE_AT_ENGINE + 1u);
+        CHECK(m.packs == 550000u);
+        CHECK(m.count == 2u && m.slot[0] == 0u && m.held[0] == 300000u && m.slot[1] == 1u && m.held[1] == 250000u);
+        CHECK(op1f_guard_moment(0, &m) == 0);           // no trip took a part of slot 0
+        CHECK(op1f_guard_moment(1, &m) == 1 && m.to == 250000u);       // asked again: its newest
+    }
+    {
+        CASE("base 77: two trips of one pack before its lines: their moments in their order, then the newest; the part's "
+             "own pack kept among the heaviest when nine are heavier");
+        fresh_start();
+        levels_set(300000u, 20000u, 20000u);
+        blocks(8, 560000u, 300000u, 250000u, 20000u);
+        blocks(1, 330000u, 300000u, 20000u, 20000u);
+        CHECK(B->tripped == 250000u && C->tripped == 0);
+        blocks(8, 560000u, 300000u, 0, 240000u);        // B is called no more; C grows
+        blocks(1, 330000u, 300000u, 0, 20000u);
+        CHECK(C->tripped == 240000u && guard.trips == 2);
+        Op1fGuardMoment m;
+        CHECK(op1f_guard_moment(1, &m) == 1 && m.to == 250000u && m.from == 20000u);
+        CHECK(op1f_guard_moment(1, &m) == 1 && m.to == 240000u);
+        CHECK(op1f_guard_moment(1, &m) == 1 && m.to == 240000u);
+        fresh_start();                                  // nine slots heavier than the part's own
+        for (u32 k = 0; k < 9u; ++k) parts[3 + k].slot = 10u + k;
+        for (u32 n = 0; n < 512u + 9u; ++n) {           // the nine steady from window 0; then eight blocks over
+            for (u32 k = 0; k < 9u; ++k) op1f_guard_add(&parts[3 + k], 50000u + k * 1000u);
+            if (n >= 512u) op1f_guard_add(A, 4000u);    // A grew from 0: it goes
+            op1f_usage_audio[OP1F_AUDIO_BUSY] += n >= 512u ? 560000u : 330000u;
+            op1f_usage_audio[OP1F_AUDIO_COUNT] += 1;
+        }
+        CHECK(A->tripped == 4000u);
+        CHECK(op1f_guard_moment(0, &m) == 1 && m.count == 8u && m.slot[0] == 18u && m.held[0] == 58000u);
+        CHECK(m.slot[7] == 0u && m.held[7] == 4000u);   // in the last place
+    }
+    {
+        CASE("base 77: a call past the lowest one-call limit: its level, its place in an extra, its block's whole once "
+             "the measuring unit gives it; a call under the limit asked of is none; another go forgets it");
+        fresh_start();
+        levels_set(300000u, 20000u, 0);
+        CHECK(SLOW_LEAST == 120000u);
+        u32 block = op1f_usage_audio[OP1F_AUDIO_COUNT];
+        op1f_usage_extra_now = 4;                       // inside the extra of sound 4
+        op1f_guard_add(B, 150000u);
+        op1f_usage_extra_now = 0;
+        CHECK(op1f_usage_watch[0] == block + 1u && op1f_usage_watch[1] == 0);
+        Op1fGuardSlow g;
+        memset(&g, 0, sizeof g);
+        CHECK(op1f_guard_slow(1, (u32)OP1F_ENGINE_OFF, &g) == 1);
+        CHECK(g.took == 150000u && g.from == 20000u && g.place == (u32)OP1F_USAGE_AT_EXTRA + 3u + 1u && g.whole == 0);
+        op1f_usage_watch[1] = 700000u;                  // the measuring unit's whole of that block
+        CHECK(op1f_guard_slow(1, (u32)OP1F_ENGINE_OFF, &g) == 1 && g.whole == 700000u);
+        CHECK(op1f_guard_slow(1, (u32)OP1F_STAGE_CYCLES_OFF, &g) == 0);   // under a stage's limit
+        CHECK(op1f_guard_slow(2, (u32)OP1F_ENGINE_OFF, &g) == 0);         // no part of slot 2 past it
+        CHECK(op1f_guard_slow(0, (u32)OP1F_STAGE_CYCLES_OFF, &g) == 1 && g.took == 300000u && g.whole == 0);   // A's, not watched now
+        blocks(3, 330000u, 300000u, 100000u, 0);        // calls under the limit move no watch
+        CHECK(op1f_usage_watch[0] == block + 1u);
+        CHECK(op1f_guard_slow(1, (u32)OP1F_ENGINE_OFF, &g) == 1 && g.took == 150000u);
+        op1f_guard_rearm(B);
+        CHECK(op1f_guard_slow(1, (u32)OP1F_ENGINE_OFF, &g) == 0);
     }
     if (failures == 0) printf("guard host test: ok, %d cases\n", cases);
     else printf("guard host test: %d failure(s)\n", failures);

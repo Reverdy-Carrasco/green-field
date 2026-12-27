@@ -2,18 +2,24 @@
   "id": "virus",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/virus/manual.md"
+  },
   "categories": [
     "synths"
   ],
-  "description": "Original polysynth with dual oscillator modes, resonant filters and animated modulation.",
+  "description": "Shape a soft tone into a cutting saw, or spread a stack of oscillators with resonant filtering and saturated drive.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/virus.pack",
-  "version": 10,
+  "version": 17,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/virus.png"
+  },
+  "changes": {
+    "path": "changes/virus.json"
   }
 }

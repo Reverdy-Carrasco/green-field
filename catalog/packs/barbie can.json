@@ -1,0 +1,31 @@
+{
+  "id": "barbie can",
+  "author": "brusjanas",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "A six-voice synth after a 1982 polysynth, with a wave folder, phase distortion, worn tape and towers that come apart.",
+  "repository": "https://github.com/brusjanas/barbie-can",
+  "commit": "4618620b9fbf5691ef2254a6b4804194e0185a66",
+  "path": "barbie can.pack",
+  "sha256": "47e527d09f978cc99b8882b807428bfa3aa92f012e87532c70e0d784bbaa3f2a",
+  "bytes": 33348,
+  "version": 31,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumb.png",
+    "sha256": "2d8a14a85f31229aabf19227befa82bd5cf5a8313a89be0bcb250c5c6b9d86e9",
+    "bytes": 64541
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}

@@ -62,7 +62,8 @@
 // result through a count that is odd while a walk writes it, and says one line, level 3, for each walk whose result
 // differs from the last said: the folders left out and the sounds in them, still counted, and the folders kept, with
 // the file the base did not write. A line is at most LINE_ROOM - 1 characters, so that the logger's prefix of 36 leaves
-// it under 260.
+// it under 260. Base 86 (#307): a line of the store the walk could not read is passed over, and the display thread says
+// how many once a start.
 //
 // Bounded: at most CANDIDATES candidates (the rest stay in the list), OP1F_RECORD_LINES lines of a record. Nothing is
 // divided (the module links no runtime) and nothing is copied whole as a structure. Compiled for the PC as it is, with
@@ -113,7 +114,6 @@ static const u32 SYNTH_COUNTER = 0x08023a84u, USER_PASS = 0;
 enum {
     DIR_NAME_AT = 11, NAME = 16, CANDIDATES = 64, PIECE = 128, PATH = 96, ENTRY_NAME_MOST = 256, JSON = 5,
     STORE_LINE_ROOM = 8 + 3 + (NAME - 1) + 1,                                      // a line of the store at its longest, and its end
-    STORE_MOST = 8192,                                                             // above it the store is not read: nothing left out
     RECORD_NAME = OP1F_RECORD_NAME, RECORD_LINES = OP1F_RECORD_LINES,
     RECORD_LINE_ROOM = 10 + 1 + 8 + 1 + (RECORD_NAME - 1) + 1,                     // SIZE CRC NAME at its longest, and its end
     RECORD_MOST = 8 + 2 + 1 + RECORD_LINES * RECORD_LINE_ROOM,                    // the version's line with the form, and the others
@@ -154,6 +154,7 @@ static void* volatile walking;       // the handle of the walk that is this unit
 static char candidates[CANDIDATES][NAME];
 static u32 candidate_count;
 static volatile u32 candidates_read;                       // the store was read (once a start)
+static u32 store_passed;                                   // its lines passed over, set before candidates_read
 
 struct RecordLine { u32 size, crc; char name[RECORD_NAME]; };
 static RecordLine record[RECORD_LINES];
@@ -230,13 +231,15 @@ enum { READ_WHOLE = 0, READ_NONE = 1, READ_SHORT = 2, READ_LONG_LINE = 3, READ_B
 typedef int (*LineFn)(const char* text, u32 n);           // 1: read on; 0: a line that does not read
 
 // The file at `file` (at most `most` bytes) read in pieces of PIECE, each line (without its newline, a zero behind it)
-// handed to `on_line`; READ_WHOLE when every byte was read, every line read and the last one ended in a newline.
-static int read_lines(const char* file, u32 most, LineFn on_line) {
+// handed to `on_line`; READ_WHOLE when every byte was read, every line read and the last one ended in a newline. Base 86
+// (#307): with `passed` (not 0), a line that does not read or is too long is counted there and passed over, and the
+// next one is read; an end that is missing (a last line with no newline, or what lies past `most`) counts as one.
+static int read_lines(const char* file, u32 most, LineFn on_line, u32* passed) {
     int size = STOCK_FILE_SIZE(file);
-    if (size <= 0 || (u32)size > most) return READ_NONE;
+    if (size <= 0 || ((u32)size > most && !passed)) return READ_NONE;
     int handle = STOCK_OPEN(file, READ_MODE);
     if (handle < 0) return READ_NONE;
-    u32 left = (u32)size, n = 0;
+    u32 cut = (u32)size > most ? 1u : 0u, left = cut ? most : (u32)size, n = 0, over = 0;
     int why = READ_WHOLE;
     while (left != 0 && why == READ_WHOLE) {
         u32 ask = left < (u32)PIECE ? left : (u32)PIECE;
@@ -247,34 +250,38 @@ static int read_lines(const char* file, u32 most, LineFn on_line) {
             char c = piece[i];
             if (c == '\n') {
                 line[n] = 0;
-                if (!on_line(line, n)) { why = READ_BAD_LINE; break; }
+                if (over || !on_line(line, n)) {
+                    if (!passed) { why = READ_BAD_LINE; break; }
+                    ++*passed;
+                }
                 n = 0;
+                over = 0;
                 continue;
             }
-            if (n + 1u >= (u32)RECORD_LINE_ROOM) { why = READ_LONG_LINE; break; }
-            line[n++] = c;
+            if (n + 1u < (u32)RECORD_LINE_ROOM) { line[n++] = c; continue; }
+            if (!passed) { why = READ_LONG_LINE; break; }
+            over = 1;                                                               // the rest of it, to its newline
         }
     }
     STOCK_CLOSE(handle);
     if (why == READ_WHOLE && n != 0) why = READ_UNENDED;
+    if (passed && (cut || why != READ_WHOLE)) ++*passed;                             // the end missing
     return why;
 }
 
 // ---------------------------------------------------------------- the candidates, from the store (once a start)
 
 // A line of the store user/pf/.engines, "VERSION MADE NAME": read as the engines unit's store_read reads it (the other
-// reader of that format, module/build_r6d_engines.cpp): a line it cannot read ends the reading, a name that is not
-// plain is passed over. A line with MADE 1 whose engine is not registered names a candidate.
+// reader of that format, module/build_r6d_engines.cpp): a line that does not read, its name not plain among them, is
+// passed over and the ones after it count. A line with MADE 1 whose engine is not registered names a candidate.
 static int on_store_line(const char* text, u32 n) {
     u32 at = 0, d = 0;
     while (at < n && at < 8u && lower_hex(text[at], &d)) ++at;
     if (at == 0 || at + 3u > n || text[at] != ' ' || (text[at + 1] != '0' && text[at + 1] != '1') || text[at + 2] != ' ') return 0;
     const char* name = text + at + 3;
     u32 len = n - at - 3u;
-    if (len == 0 || len >= (u32)NAME) return 0;
-    for (u32 i = 0; i < len; ++i)
-        if (name[i] == 0) return 0;
-    if (text[at + 1] != '1' || !plain_name(name, len)) return 1;
+    if (!plain_name(name, len)) return 0;                                           // none, too long, or a sign no name holds, a zero too
+    if (text[at + 1] != '1') return 1;
     for (u32 k = 0; k < candidate_count; ++k)
         if (length_of(candidates[k], NAME) == len && same_n(candidates[k], name, len)) return 1;
     char held[NAME];
@@ -288,7 +295,8 @@ static int on_store_line(const char* text, u32 n) {
 
 static void read_candidates() {
     candidate_count = 0;
-    (void)read_lines(STORE_PATH, STORE_MOST, on_store_line);                         // the lines before one it cannot read count
+    store_passed = 0;
+    (void)read_lines(STORE_PATH, OP1F_STORE_READ_MOST, on_store_line, &store_passed);   // every line that reads counts
 }
 
 // The index of the candidate named `name` (an entry's name), or -1.
@@ -346,7 +354,7 @@ static int read_record(u32 c) {
     record_versioned = 0;
     u32 at = put(path, 0, PATH, OP1F_RECORD_PREFIX);
     put(path, at, PATH, candidates[c]);
-    return read_lines(path, RECORD_MOST, on_record_line) == READ_WHOLE && record_versioned;
+    return read_lines(path, RECORD_MOST, on_record_line, 0) == READ_WHOLE && record_versioned;
 }
 
 // An entry the walk takes as a sound: a name of JSON or more characters that ends in ".json", in any case here, so that
@@ -519,6 +527,7 @@ static Result seen;                  // the display thread's copy of the last wa
 static u32 said_walks;               // the walk whose result was looked at
 static u32 said_sum;                 // the CRC-32 of the last result said
 static u32 said_once;
+static u32 passed_looked;            // base 86: the store's lines passed over were looked at (once a start)
 
 static void copy_result(Result* to, const Result* from) {
     u32 n = from->count > (u32)CANDIDATES ? (u32)CANDIDATES : from->count;
@@ -618,9 +627,16 @@ static void say(const Result* r) {
     STOCK_LOG(3, LOG_FILE, 1, "%s", line_text);
 }
 
-// Once a frame, from op1f_on_frame: a line for a walk whose result differs from the last said.
+// Once a frame, from op1f_on_frame: a line for a walk whose result differs from the last said; base 86: before it, once
+// a start, one for the store's lines passed over.
 extern "C" void op1f_hidden_frame() OP1F_NAMED("op1f_hidden_frame");
 extern "C" void op1f_hidden_frame() {
+    if (candidates_read && !passed_looked) {
+        passed_looked = 1;
+        if (store_passed)
+            STOCK_LOG(2, LOG_FILE, 2, "hidden: %s holds %u line(s) that cannot be read, passed over: the folder of an engine named there stays in the sound list",
+                      STORE_PATH, store_passed);
+    }
     u32 walks = result_walks;
     if ((walks & 1u) != 0 || walks == said_walks) return;                         // a walk writing, or nothing new
     BARRIER();

@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/vu_bella/picture.png"
+  },
+  "manual": {
+    "path": "packs/vu_bella/README.md"
   }
 }

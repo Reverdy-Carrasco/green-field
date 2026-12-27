@@ -14,7 +14,7 @@
 //   writeBytes(name, bytes); writeText(name, text).
 // A name is a path inside the folder with "/" between its parts.
 
-import { analyzeListing, recommendPad, bootloaderVersion } from "./placement.mjs";
+import { analyzeListing, recommendPad, bootloaderVersion, PLACES } from "./placement.mjs";
 
 export const PLAN_VERSION = 1;
 export const HELPER_VERSION = 1;
@@ -124,10 +124,13 @@ export function packOrder(names) {
 // listing: the helper's rows, the disk as it stands for the write. image: {bytes, sha256}. packs: [{name, bytes,
 // sha256}]. pad: a pad file's {bytes} to force (a test's case), or undefined to let the model decide.
 // bootloader: the unit's bootloader version. It is required, and the plan records it without its +0.
+// place: where the model's buffer must stand modulo 32, one of placement.mjs's PLACES: 0 for a first try, another
+// after a write stopped on this unit (nextPlace). The plan records it, and the check after holds the disk to it.
 // Returns the plan the helper carries out, or throws with a sentence the page can show.
-export function makePlan({ run, listing, image, packs = [], made = new Date().toISOString(), bootloader }) {
+export function makePlan({ run, listing, image, packs = [], made = new Date().toISOString(), bootloader, place = 0 }) {
   if (!run) throw new Error("the plan needs the helper's run");
   bootloader = bootloaderVersion(bootloader);
+  if (!PLACES.includes(place)) throw new Error("a plan aims at one of the places " + PLACES.join(", ") + ", and was given " + place);
   const before = normalRows(listing);
   const byPath = new Map(before.map((r) => [r.path, r]));
   const set = (path, size) => { byPath.set(path, { path, size, dir: false }); };
@@ -165,16 +168,16 @@ export function makePlan({ run, listing, image, packs = [], made = new Date().to
 
   // The placement, by the model that is checked. With the image and the packs as they will be, does the write land?
   let expected = [...byPath.values()];
-  let analysis = analyzeListing(expected, { bootloader });
+  let analysis = analyzeListing(expected, { bootloader, place });
   let pad = null;
   if (!analysis.current.pass || analysis.onEdge) {
-    const found = recommendPad(analysis.counts, { bootloader });
+    const found = recommendPad(analysis.counts, { bootloader, place });
     if (!found) throw new Error("no pad file in range lands the write on this disk (not expected on a real unit): stop here");
     pad = { file: padName(expected), name: null, bytes: found.bytes, sha256: null, marginNodes: found.marginNodes, marginRecords: found.marginRecords };
     pad.name = pad.file;
     set(pad.name, pad.bytes);
     expected = [...byPath.values()];
-    analysis = analyzeListing(expected, { bootloader });
+    analysis = analyzeListing(expected, { bootloader, place });
     if (!analysis.current.pass || analysis.onEdge) throw new Error("the pad file the model chose does not land the write: stop here");
   }
 
@@ -184,6 +187,7 @@ export function makePlan({ run, listing, image, packs = [], made = new Date().to
     run,
     made,
     bootloader,
+    place,
     image: { file: NAMES.image, name: "os.ldr", path: "os.ldr", bytes: image.bytes, sha256: image.sha256, replaces: !!top },
     pad,
     makeFolder,
@@ -195,12 +199,15 @@ export function makePlan({ run, listing, image, packs = [], made = new Date().to
 }
 
 // The disk after the helper's work, held against the plan: the same rows, and the model's verdict on the listing as
-// it is (with the exact image on it, so no image size is given), for the bootloader the plan was made for. A plan
-// that names no known bootloader is refused. Returns {ok, lines}.
+// it is (with the exact image on it, so no image size is given), for the bootloader the plan was made for and at the
+// place it aims at (0 for a plan made before places were). A plan that names no known bootloader or place is refused.
+// Returns {ok, lines}.
 export function checkAfter(plan, afterRows) {
   let bootloader;
   try { bootloader = bootloaderVersion(plan.bootloader); }
   catch (e) { return { ok: false, lines: ["the plan cannot be checked: " + e.message + ". Make the plan again on this page"] }; }
+  const place = plan.place === undefined ? 0 : plan.place;
+  if (!PLACES.includes(place)) return { ok: false, lines: ["the plan aims at no place this page knows. Make the plan again on this page"] };
   const lines = [];
   const diff = compareListings(plan.expected, afterRows);
   if (diff.same) lines.push("the disk's listing is the plan's, row for row (" + plan.expected.length + " rows)");
@@ -208,7 +215,7 @@ export function checkAfter(plan, afterRows) {
     for (const k of diff.missing.slice(0, 20)) lines.push("planned and not on the unit: " + k);
     for (const k of diff.extra.slice(0, 20)) lines.push("on the unit and not planned: " + k);
   }
-  const analysis = analyzeListing(normalRows(afterRows), { bootloader });
+  const analysis = analyzeListing(normalRows(afterRows), { bootloader, place });
   const pass = analysis.current.pass && !analysis.onEdge;
   lines.push(pass
     ? "the placement on the listing as it is: the write lands (" + analysis.counts.nodeBatches + " and " + analysis.counts.recordBatches + " batches)"
@@ -251,6 +258,7 @@ export async function packNames(folder) {
 // owner put there) is kept in the folder's `replaced` sub folder under its SHA-256's first twelve digits, and the
 // page's takes its place. The way back adds no pack, so `base` is passed over there.
 // `bootloader`: the unit's bootloader version. It is required: without one the model knows, nothing is written.
+// `place`: the place the write aims at (makePlan), 0 unless a write stopped on this unit before.
 // Returns {plan, image, report, base, left}: `base` says what the page's base.pack found in the folder (null when none
 // goes on), `left` names the pack files of the folder's packs that the plan does not copy.
 // What a pack file the page puts into the folder's packs finds there under its name, in small letters or capitals.
@@ -265,7 +273,7 @@ export async function packStep(folder, name, digestWanted) {
 
 export async function baseStep(folder, base) { return packStep(folder, BASE_PACK, base.sha256); }
 
-export async function prepare(folder, { build, stock = null, made, wayBack = false, base = null, bootloader } = {}) {
+export async function prepare(folder, { build, stock = null, made, wayBack = false, base = null, bootloader, place = 0 } = {}) {
   bootloader = bootloaderVersion(bootloader);
   const helper = await readHelper(folder);
   if (!helper) throw new Error("the helper has written nothing into this folder yet");
@@ -297,7 +305,7 @@ export async function prepare(folder, { build, stock = null, made, wayBack = fal
   }
   const copied = new Set(packs.map((p) => p.name.toLowerCase()));
   const left = (await packNames(folder)).filter((name) => !copied.has(name.toLowerCase()));
-  const plan = makePlan({ run: helper.run, listing, image: { bytes: image.length, sha256: imageSha }, packs, made, bootloader });
+  const plan = makePlan({ run: helper.run, listing, image: { bytes: image.length, sha256: imageSha }, packs, made, bootloader, place });
   plan.image.file = imageFile;
   plan.wayBack = wayBack;
   plan.before = { file: NAMES.before, sha256: await sha256(new TextEncoder().encode(listingText)) };

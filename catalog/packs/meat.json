@@ -1,0 +1,14 @@
+{
+  "id": "meat",
+  "author": "Mainmeat",
+  "status": "listed",
+  "categories": ["sequencing", "drums"],
+  "description": "Records drum or synth parts onto a 16th grid; each part gets its own swing, feel, length, echoes and loop length.",
+  "repository": "https://github.com/Mainmeat/Meat-Sequencer-OP-1-Field",
+  "follow": "main",
+  "path": "meat.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [{"name": "meat", "place": "meat"}]
+}

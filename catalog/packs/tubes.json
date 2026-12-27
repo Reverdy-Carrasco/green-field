@@ -18,5 +18,8 @@
   },
   "changes": {
     "path": "tubes/changes.json"
+  },
+  "manual": {
+    "path": "tubes/manual.md"
   }
 }

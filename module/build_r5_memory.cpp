@@ -16,12 +16,14 @@
 //   - op1f_memory_more hands out first the FREE block with the least room that holds the ask on its alignment, cleared
 //     again over the frames as a new block is, under that record's handle; only when none holds it does it take a new
 //     block, inside the same limits as before (the heap's bytes counted once, when the block is first taken);
-//   - the base may hold MORE blocks of its own at once (OP1F_MEMORY_MORE, 576 from base 63, 448 from base 49, 224 in bases 47 and 48): what the
+//   - the base may hold MORE blocks of its own at once (OP1F_MEMORY_MORE, 640 with on-demand tickets, 576 from base 63, 448 from base 49, 224 in bases 47 and 48): what the
 //     units that ask can hold together (module/build_r5_base.h). With the table full and every FREE block too small,
 //     the FREE record with the least room takes a new block, and its old one is left behind, with a line (the spare
 //     memory's pointer only moves forward, and the base gives the heap nothing back);
 //   - a refusal's reason is kept for the unit that asked (op1f_memory_refusal), so that its line says the same.
-// A pack's asks are as before.
+// A returned block at the end of a stretch can grow in place when no
+// returned block fits. Packs can also park a ready block for a brief return.
+// Parked blocks are FREE for all callers. Startup asks keep their addresses.
 //
 // Base 70: where a line says that a pack's ask is left aside or refused at the start, the lost-place unit is told which
 // pack and why (op1f_lost_add), and each block given to a pack tells it what the pack holds (op1f_lost_hold), so that the
@@ -126,14 +128,14 @@ enum { MOST = 64, MORE = OP1F_MEMORY_MORE, RECORDS = MOST + MORE, CARDS = OP1F_S
 //   SPARE_BYTES  the spare memory, both stretches (OP1F_MEMORY_SPARE)
 //   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and how many blocks the base may hold for its
 //                own at once (16 asks a session up to base 45; base 46: 144 asks a session, 16 + one an engine of the
-//                packs, in one pool; bases 47 and 48: 224 held, OP1F_MEMORY_MORE; base 49: 448, for 128 effects of packs; base 63: 576, for 128 drum engines that sound)
+//                packs, in one pool; bases 47 and 48: 224 held, OP1F_MEMORY_MORE; base 49: 448, for 128 effects of packs; base 63: 576, for 128 drum engines that sound; 640 with the packs' 64 live tickets)
 static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 66846720u;
 static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
 static_assert(sizeof(Op1fMemory) == TABLE_BYTES, "a memory's table is 36 bytes at level 6");
 static_assert(EARLY_MOST == (16u << 20) && BYTES_MOST >= EARLY_MOST && (u32)MOST >= (u32)OP1F_MEMORIES_MOST && (u32)MORE >= 16u,
               "base 41 gives every ask base 40 gave");
-static_assert((u32)MORE == 576u, "the count the refusal's line names");                    // 224 in bases 47 and 48, 448 in 49 to 62
+static_assert((u32)MORE == 640u, "the count the refusal's line names");                    // 224 in bases 47 and 48, 448 in 49 to 62, 576 from 63
 
 // The spare memory: the room our base hands out first for working memory, 63.75 MiB (95.75 MiB from base 41 to base
 // 49). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
@@ -145,6 +147,30 @@ static constexpr u32 SPARE_TO[STRETCHES] = { 0x8800u << 16, 0x8a00u << 16 };
 static_assert(SPARE_TO[0] - SPARE_FROM[0] == 32u << 20 && SPARE_FROM[1] - SPARE_TO[0] == 256u << 10 &&
               SPARE_TO[0] - SPARE_FROM[0] + (SPARE_TO[1] - SPARE_FROM[1]) == SPARE_BYTES, "the spare memory: 32 MiB, a gap of 256 KiB, 31.75 MiB");
 
+// The stretches an ask looks through, in their order: the two above, and room for stretches of memory that nothing
+// else uses at this start, found once at the base's first frame before the registration (FOUND_MOST of them, find_more). Each has its first byte, the byte behind its last, and its pointer in bytes from its first byte,
+// which only moves forward. Set up at the first look (stretches_ready): zeroed data, no constructor.
+enum { FOUND_MOST = 3, STRETCHES_MOST = STRETCHES + FOUND_MOST };
+struct Stretch {
+    u32 from, to, used;
+    u32 closed;                                        // a found stretch whose guard was found changed: it gives no more blocks
+    u32 guard_at;                                      // a found stretch: the guards' next word to read back, in bytes
+    const char* what;                                  // a found stretch: what it is
+};
+static Stretch stretches[STRETCHES_MOST];
+static u32 stretch_count;                              // 0 until stretches_ready
+static u32 found_count;                                // the found stretches, first in the order
+
+static void stretches_ready() {
+    if (stretch_count != 0) return;
+    for (u32 k = 0; k < (u32)STRETCHES; ++k) {
+        stretches[k].from = SPARE_FROM[k];
+        stretches[k].to = SPARE_TO[k];
+        stretches[k].used = 0;
+    }
+    stretch_count = STRETCHES;
+}
+
 static const char LOG_FILE[] = "../src/main/op1f_memory.cpp";
 
 // Why an ask is refused (the line's end); the first two make op1f_memory_more answer OP1F_TOO_LARGE.
@@ -154,7 +180,7 @@ static const char HEAP_KEPT[] = "no room for it in the spare memory, and less th
 static const char HEAP_NONE[] = "no room for it in the spare memory, and the heap has no such room";
 // Base 47: the base's own asks' other two (op1f_memory_more answers OP1F_FAILED).
 static const char NOT_IN_ORDER_ASK[] = "its alignment or its size is not in order";
-static const char ALL_HELD[] = "the base holds 576 blocks of its own already";         // MORE's (224 in bases 47 and 48, 448 in 49 to 62)
+static const char ALL_HELD[] = "the base holds 640 blocks of its own already";         // MORE's (224 in bases 47 and 48, 448 in 49 to 62, 576 from 63)
 
 // Base 41: the mark of a base with these limits. A pack that counts on 32 MiB an ask or more than 16 asks names it, and
 // an older base's loader then leaves the pack out with the name in its line.
@@ -170,8 +196,14 @@ struct Memory {
     u32 cleared;                                       // the words cleared so far
     u32 early;                                         // base 41: 1 for a block base 40 would have counted inside its 16 MiB
     volatile u32 state;
-    u32 room;                                          // base 47: the bytes the block holds, from `block` (the first ask's, rounded up to 4)
-    char name[NAME];
+    u32 room;                                          // the current capacity, rounded up to 4 bytes
+    union {
+        char name[NAME];                               // startup ask
+        struct {                                       // reusable block (slot == BASES)
+            u32 spare;                                 // original address in spare RAM, zero for heap blocks
+            u32 owner, parked, since;                  // optional, revocable cache entry
+        } pool;
+    };
 };
 
 static Memory memories[RECORDS];
@@ -181,8 +213,7 @@ static struct {
     volatile u32 count;                                // records in the table, each whole
     u32 heap;                                          // the bytes given from the heap so far
     u32 early;                                         // the bytes of the early blocks so far
-    u32 used[STRETCHES];                               // each stretch's pointer, in bytes from its first byte
-    u32 packs;                                         // records of the packs' asks
+    u32 packs;                                        // records of the packs' asks
     u32 bases;                                         // records of the base's own
 } unit;
 
@@ -292,31 +323,242 @@ static int refused(const Op1fAsk* ask, const Op1fCardSlot* slot, u32* a, u32* b,
 // first stretch that has room for it, or 0. Sizes are compared, never ends.
 static u32 take_from_spare(u32 bytes, u32 align) {
     if (!SPARE_THERE) return 0;
+    stretches_ready();
     u32 need = (bytes + 3u) & ~3u;
-    for (u32 k = 0; k < (u32)STRETCHES; ++k) {
-        u32 at = SPARE_FROM[k] + unit.used[k];
+    for (u32 k = 0; k < stretch_count; ++k) {
+        Stretch* s = &stretches[k];
+        u32 at = s->from + s->used;
         u32 skip = ((at + align - 1u) & ~(align - 1u)) - at;                        // to the alignment
-        u32 room = SPARE_TO[k] - SPARE_FROM[k] - unit.used[k];
-        if (room < skip || room - skip < need) continue;
-        unit.used[k] += skip + need;                                                // the pointer right behind the block
+        u32 room = s->to - s->from - s->used;
+        if (s->closed || room < skip || room - skip < need) continue;
+        s->used += skip + need;                                                     // the pointer right behind the block
         return at + skip;
     }
     return 0;
 }
 
-// What stays of the spare memory, both stretches, in KiB.
-static u32 spare_left() {
+// What stays of the spare memory, every stretch that still gives blocks (a closed one's rest is not free), in bytes.
+static u32 spare_left_bytes() {
+    stretches_ready();
     u32 left = 0;
-    for (u32 k = 0; k < (u32)STRETCHES; ++k) left += SPARE_TO[k] - SPARE_FROM[k] - unit.used[k];
-    return left >> 10;
+    for (u32 k = 0; k < stretch_count; ++k)
+        if (!stretches[k].closed) left += stretches[k].to - stretches[k].from - stretches[k].used;
+    return left;
 }
 
-// Base 75: what stays of the spare memory, both stretches, in bytes, for the measuring unit (module/build_b75_usage.cpp).
+// What stays of the spare memory, every stretch, in KiB.
+static u32 spare_left() {
+    return spare_left_bytes() >> 10;
+}
+
+// Base 75: what stays of the spare memory, every stretch, in bytes, for the measuring unit (module/build_b75_usage.cpp).
 extern "C" unsigned op1f_memory_spare_bytes() OP1F_NAMED("op1f_memory_spare_bytes");
 extern "C" unsigned op1f_memory_spare_bytes() {
-    u32 left = 0;
-    for (u32 k = 0; k < (u32)STRETCHES; ++k) left += SPARE_TO[k] - SPARE_FROM[k] - unit.used[k];
-    return left;
+    return spare_left_bytes();
+}
+
+// ---------------------------------------------------------------- more spare memory, found at the first frame
+
+// A stretch found at the start: kept only from FOUND_LEAST bytes, its ends on FOUND_ALIGN (the most an ask's alignment
+// may be). Each has its line: where it lies and what it is, or why there is none.
+static const u32 FOUND_LEAST = 1u << 20, FOUND_ALIGN = (u32)OP1F_MEMORY_ALIGN_MOST;
+
+// The guards: GUARD_BYTES at each end of a found stretch are never handed out. At the first frame each of their words is
+// set to a pattern of its own address; every frame GUARD_STEP words of each guard are read back on the display thread, so
+// each guard is read whole every GUARD_BYTES / 4 / GUARD_STEP frames (four seconds or so). A word that changed says that
+// something other than the blocks' owners wrote at the stretch's edge (the firmware, a DMA, a neighbour's block or one of
+// the stretch's own written past its end). Its line names the stretch and the word, and a line names each pack's block
+// in that stretch; the stretch is closed: it gives no more blocks, a block of the base's own given back in it is not
+// handed out again, a pack's parked block in it is not taken back, and its rest no longer counts as free. Nothing is
+// switched off and no pack is told it lost its place: a pack keeps its block, and the screen's box stays as it is.
+enum { GUARD_BYTES = 4096, GUARD_STEP = 16, GUARD_SAY_SHIFT = 12, GUARD_SAY_AT = 1 << GUARD_SAY_SHIFT };   // said once, after about a minute
+static_assert(GUARD_BYTES % OP1F_MEMORY_ALIGN_MOST == 0 && (GUARD_BYTES & (GUARD_BYTES - 1)) == 0, "a guard keeps the stretch's ends on the alignment");
+static inline u32 guard_word(u32 address) { return address ^ 0x6d6f7265u; }
+static void guard_set(u32 from) {
+    u32* w = SPARE_WORDS(from, (u32)GUARD_BYTES);
+    for (u32 i = 0; i < (u32)GUARD_BYTES / 4u; ++i) w[i] = guard_word(from + 4u * i);
+}
+
+// A stretch found never overlaps the fixed stretches (with the gap between them) or a stretch already in the table, a
+// found one's guards included: it is cut to its part below the first such stretch it meets, or above it when it begins
+// inside one. Cutting only shrinks it, so one pass holds it clear of every one. 1 when it was cut.
+static u32 found_clear(u32* from, u32* to) {
+    u32 cut = 0;
+    for (u32 k = 0; k <= stretch_count && *from < *to; ++k) {
+        u32 guard = k < found_count ? (u32)GUARD_BYTES : 0u;
+        u32 a = k == stretch_count ? SPARE_FROM[0] : stretches[k].from - guard;
+        u32 b = k == stretch_count ? SPARE_TO[STRETCHES - 1] : stretches[k].to + guard;
+        if (b <= *from || a >= *to) continue;
+        if (a > *from) *to = a;
+        else *from = b;
+        cut = 1;
+    }
+    return cut;
+}
+
+static void found_add(u32 from, u32 to, const char* what) {
+    from = (from + FOUND_ALIGN - 1u) & ~(FOUND_ALIGN - 1u);
+    to &= ~(FOUND_ALIGN - 1u);
+    if (to > from && found_clear(&from, &to))
+        op1f_log(2, LOG_FILE, 18, "memory: more spare memory from %s is cut to 0x%08x to 0x%08x: it met a stretch of the spare memory", what, from, to);
+    if (stretch_count == (u32)STRETCHES_MOST || to <= from || to - from < FOUND_LEAST + 2u * (u32)GUARD_BYTES) {
+        op1f_log(2, LOG_FILE, 13, "memory: no more spare memory from %s: %u bytes from 0x%08x, too little", what, to > from ? to - from : 0u, from);
+        return;
+    }
+    // The found stretches come first, in the order found: an ask fills them before the two fixed stretches, which
+    // stay whole longer for the asks that only they can hold (an ask larger than any found stretch). Each stretch is
+    // moved with its pointer.
+    u32 at = found_count++;
+    for (u32 k = stretch_count++; k > at; --k) stretches[k] = stretches[k - 1];
+    Stretch* s = &stretches[at];
+    guard_set(from);
+    guard_set(to - (u32)GUARD_BYTES);
+    s->from = from + (u32)GUARD_BYTES;
+    s->to = to - (u32)GUARD_BYTES;
+    s->used = 0;
+    s->closed = 0;
+    s->guard_at = 0;
+    s->what = what;
+    op1f_log(3, LOG_FILE, 12, "memory: more spare memory: %u KiB from 0x%08x to 0x%08x, %s (4 KiB of it a guard at each end)", (to - from) >> 10, from, to, what);
+}
+
+// The guards read back: GUARD_STEP words of each guard of each found stretch not yet closed, a frame.
+static u32 guard_frames, guard_most, guard_sum;
+static inline u32 guard_cycles() {
+#ifdef OP1F_HOST
+    return 0;
+#else
+    u32 c;
+    asm volatile("%0 = CYCLES;" : "=d"(c));
+    return c;
+#endif
+}
+// Whether a record's block lies in a stretch that a guard closed.
+static u32 in_closed(const Memory* m) {
+    for (u32 k = 0; k < found_count; ++k) {
+        const Stretch* s = &stretches[k];
+        if (!s->closed || m->block == 0) continue;
+        const u32* lo = SPARE_WORDS(s->from, s->to - s->from);
+        if (m->block >= lo && m->block < lo + ((s->to - s->from) >> 2)) return 1;
+    }
+    return 0;
+}
+
+// The pack that holds a block of the base's own through a ticket (module/build_pack_memory.cpp): its slot, or -1.
+extern "C" int op1f_pack_memory_holder(int handle) OP1F_NAMED("op1f_pack_memory_holder");
+
+static void guard_trip(Stretch* s, u32 address, u32 held) {
+    s->closed = 1;
+    u32 from = s->from - (u32)GUARD_BYTES, to = s->to + (u32)GUARD_BYTES;
+    op1f_log(1, LOG_FILE, 15, "memory: a guard of the spare memory is changed: 0x%08x holds 0x%08x, not 0x%08x, at the %s end of %s (0x%08x to 0x%08x): it gives no more blocks",
+             address, held, guard_word(address), address < s->from ? "first" : "last", s->what, from, to);
+    const u32* lo = SPARE_WORDS(s->from, s->to - s->from);
+    const u32* hi = lo + ((s->to - s->from) >> 2);
+    u32 count = unit.count;
+    BARRIER();
+    for (u32 i = 0; i < count && i < (u32)RECORDS; ++i) {
+        const Memory* m = &memories[i];
+        if (m->block == 0 || m->block < lo || m->block >= hi) continue;
+        // A pack's ask at the start: its name and its pack's. A block of the base's own (its name shares its room with
+        // the pool's words): held, the pack that holds it through a ticket; given back, nothing to name.
+        if (m->slot < (u32)CARDS) {
+            const Op1fCard* card = op1f_cards_2.slots[m->slot].card;
+            op1f_log(1, LOG_FILE, 16, "memory: '%s' of '%s' lies in it, %u bytes at 0x%08x", m->name, card ? card->name : "?", m->bytes, (u32)m->block);
+        } else if (m->slot == BASES && m->state != (u32)FREE) {
+            int slot = op1f_pack_memory_holder((int)i + 1);
+            const Op1fCard* card = slot >= 0 && (u32)slot < (u32)CARDS ? op1f_cards_2.slots[slot].card : 0;
+            op1f_log(1, LOG_FILE, 16, "memory: a block of %s lies in it, %u bytes at 0x%08x", card ? card->name : "the base", m->bytes, (u32)m->block);
+        }
+    }
+}
+static void guards_check() {
+    if (found_count == 0) return;
+    u32 t0 = guard_cycles();
+    for (u32 k = 0; k < found_count; ++k) {
+        Stretch* s = &stretches[k];
+        if (s->closed) continue;
+        u32 low = s->from - (u32)GUARD_BYTES, high = s->to;
+        const u32* a = SPARE_WORDS(low, (u32)GUARD_BYTES);
+        const u32* b = SPARE_WORDS(high, (u32)GUARD_BYTES);
+        u32 at = s->guard_at;
+        for (u32 n = 0; n < (u32)GUARD_STEP && !s->closed; ++n, at = (at + 4u) & ((u32)GUARD_BYTES - 1u)) {
+            u32 x = a[at >> 2], y = b[at >> 2];
+            if (x != guard_word(low + at)) guard_trip(s, low + at, x);
+            else if (y != guard_word(high + at)) guard_trip(s, high + at, y);
+        }
+        s->guard_at = at;
+    }
+    u32 spent = guard_cycles() - t0;
+    if (spent > guard_most) guard_most = spent;
+    guard_sum += spent;
+    if (++guard_frames == (u32)GUARD_SAY_AT)                                        // once: what the reading costs (the most with the thread's interruptions)
+        op1f_log(3, LOG_FILE, 17, "memory: the guards of %u found stretch(es) read back over %u frames, %u words a frame, %u cycles a frame on average, at most %u",
+                 found_count, guard_frames, found_count * 2u * (u32)GUARD_STEP, guard_sum >> GUARD_SAY_SHIFT, guard_most);
+}
+
+// Heap 1, the C runtime's second heap (24 MiB from 0x82000000), which the firmware hardly uses: its rest at the first
+// frame, less HEAP_1_KEPT and a step of FOUND_ALIGN, taken as one block through the runtime's own allocator, with
+// interrupts masked as the heap's other calls (it takes no lock), and never given back. A pack that takes a block of
+// heap 1 at the firmware's start (before the base's first frame) keeps it; one that asks later finds HEAP_1_KEPT.
+static const u32 HEAP_1_KEPT = 1u << 20;
+enum { HEAP_1 = 1 };
+static const char HEAP_1_WHAT[] = "the rest of heap 1";
+
+static void find_heap_1() {
+    u32 mask;
+    void* got = 0;
+    u32 want = 0;
+    MASK_OFF(mask);
+    int space = HEAP_FREE(HEAP_1);
+    if (space > 0 && (u32)space >= HEAP_1_KEPT + FOUND_LEAST + 2u * FOUND_ALIGN) {
+        want = ((u32)space - HEAP_1_KEPT - FOUND_ALIGN) & ~(FOUND_ALIGN - 1u);
+        got = HEAP_TAKE(HEAP_1, want);
+    }
+    int after = HEAP_FREE(HEAP_1);
+    MASK_ON(mask);
+    if (want == 0) {
+        op1f_log(3, LOG_FILE, 13, "memory: no more spare memory from %s: %d bytes free there", HEAP_1_WHAT, space);
+        return;
+    }
+    if (got == 0) {
+        op1f_log(2, LOG_FILE, 13, "memory: no more spare memory from %s: no block of %u bytes there (%d free)", HEAP_1_WHAT, want, space);
+        return;
+    }
+    found_add((u32)got, (u32)got + want, HEAP_1_WHAT);
+    op1f_log(3, LOG_FILE, 14, "memory: heap 1 keeps %d KiB free", after < 0 ? 0 : after >> 10);
+}
+
+// The loader N2's pack room above the packs (16 MiB from 0x85000000): packs are placed in it only at the start, one
+// behind the other, and nothing else of the unit writes there. From the end the door works out from the set on disk
+// (module/build_r4c_door.cpp op1f_door_room_rest) or the end of the last card's pack, whichever is higher, and
+// ROOM_GUARD more, to the room's end; none when the door cannot say (loader N1 among them), and its line says why.
+extern "C" int op1f_door_room_rest(unsigned* first, unsigned* end) OP1F_NAMED("op1f_door_room_rest");
+static const u32 ROOM_GUARD = 64u << 10;
+static const char ROOM_WHAT[] = "the loader's pack room above the packs";
+static const char* const ROOM_WHY[] = {                // the door's ROOM_REST_* (module/build_r4c_door.cpp)
+    "", "not the loader N2", "a message or an apply under way", "an apply finished or failed at this start", "more entries than it counts",
+    "a file of an older pack format", "a read of user/pk failed", "the packs take more than the room" };
+
+static void find_pack_room() {
+    u32 first = 0, end = 0;
+    if (!op1f_door_room_rest(&first, &end)) {
+        op1f_log(3, LOG_FILE, 13, "memory: no more spare memory from %s: the door cannot say where the packs end at this start (%s)", ROOM_WHAT,
+                 first != 0 && first < sizeof ROOM_WHY / sizeof ROOM_WHY[0] ? ROOM_WHY[first] : "no reason given");
+        return;
+    }
+    op1f_cards_lists();
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
+    for (u32 i = 0; i < seen; ++i)
+        if (op1f_cards_2.slots[i].card != 0 && op1f_cards_2.slots[i].end > first) first = op1f_cards_2.slots[i].end;
+    found_add(first + ROOM_GUARD, end, ROOM_WHAT);
+}
+
+// The stretches found, once, at the first frame, before the registration.
+static void find_more() {
+    stretches_ready();
+    if (!SPARE_THERE) return;
+    find_heap_1();
+    find_pack_room();
 }
 
 // The heap asked for `bytes` on `align`, inside the limits: the block on its alignment, or 0 with `why` set.
@@ -441,7 +683,7 @@ static Memory* free_record(u32 bytes, u32 align) {
     u32 count = unit.count;
     for (u32 i = 0; i < count && i < (u32)RECORDS; ++i) {
         Memory* m = &memories[i];
-        if (m->slot != BASES || m->state != (u32)FREE) continue;
+        if (m->slot != BASES || m->state != (u32)FREE || in_closed(m)) continue;    // a closed stretch's: not handed out again
         if (bytes != 0 && (m->room < bytes || ((u32)m->block & (align - 1u)) != 0)) continue;
         if (best == 0 || m->room < best->room) best = m;
     }
@@ -450,11 +692,40 @@ static Memory* free_record(u32 bytes, u32 align) {
 
 // Base 47: a record handed `bytes` to clear again over the frames and hand over, as a new block is. Its handle.
 static int clear_again(Memory* m, u32 bytes) {
+    m->pool.parked = 0;
     m->bytes = bytes;
     m->cleared = 0;
     BARRIER();                                                                      // the record whole before the word that sets it clearing
     m->state = CLEARING;
     return (int)(m - memories) + 1;
+}
+
+// A succession of growing requests would otherwise leave every smaller
+// allocation behind. Only extend a free block ending exactly at the cursor
+// of its own stretch. Startup asks, heap blocks and live addresses stay put.
+// Every stretch of the table is walked, the found ones too.
+static Memory* grow_free_tail(u32 bytes, u32 align) {
+    stretches_ready();
+    u32 need = (bytes + 3u) & ~3u;
+    for (u32 i = 0; i < unit.count; ++i) {
+        Memory* m = &memories[i];
+        if (m->slot != BASES || m->state != (u32)FREE || m->room >= need) continue;
+        u32 start = m->pool.spare;
+        if (!start || (start & (align - 1u))) continue;
+        for (u32 k = 0; k < stretch_count; ++k) {
+            Stretch* s = &stretches[k];
+            if (start < s->from || start >= s->to) continue;                       // not its stretch
+            if (s->closed || start + m->room != s->from + s->used) break;            // closed, or not at the stretch's pointer
+            if (need > s->to - start) break;
+            // Charge the additional capacity against the early clearing
+            // budget. Larger blocks fall back to the second pass.
+            if (m->early) m->early = early(need - m->room);
+            s->used += need - m->room;
+            m->room = need;
+            return m;
+        }
+    }
+    return 0;
 }
 
 // R5: a block for the base's own use. The display thread.
@@ -471,6 +742,7 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
         return OP1F_TOO_LARGE;
     }
     Memory* back = free_record(bytes, align);                                       // base 47: a block given back that holds it
+    if (!back) back = grow_free_tail(bytes, align);
     if (back != 0) {
         op1f_log(3, LOG_FILE, 9, "memory: %s is given %u bytes at 0x%08x again, a block of %u bytes given back", whose, bytes, (u32)back->block, back->room);
         return clear_again(back, bytes);
@@ -496,6 +768,7 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
     if (over != 0) {                                                                // base 47: its old block left behind
         op1f_log(2, LOG_FILE, 11, "memory: the base's %u bytes given back at 0x%08x are left behind: it holds %u blocks of its own", over->room, (u32)over->block,
                  (u32)MORE);
+        over->pool.spare = spare;
         over->block = at;
         over->room = (bytes + 3u) & ~3u;
         over->early = early(bytes);
@@ -507,7 +780,8 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
     m->ask = n;
     m->bytes = bytes;
     m->cleared = 0;
-    m->name[0] = 0;
+    m->pool.spare = spare;
+    m->pool.parked = 0;
     m->block = at;
     m->room = (bytes + 3u) & ~3u;
     m->early = early(bytes);
@@ -528,6 +802,36 @@ extern "C" int op1f_memory_less(int handle, const char* whose) {
     m->state = FREE;
     BARRIER();
     op1f_log(3, LOG_FILE, 10, "memory: %s gives back %u bytes at 0x%08x", whose, m->room, (u32)m->block);
+    return 0;
+}
+
+// A parked block is already FREE. Every ordinary allocation clears its
+// ticket before zeroing starts. Only the original owner may skip clearing,
+// and only while its exact contents are still present.
+extern "C" int op1f_memory_keep(int handle, u32 owner, u32 ticket) OP1F_NAMED("op1f_memory_keep");
+extern "C" int op1f_memory_keep(int handle, u32 owner, u32 ticket) {
+    if (!op1f_memory_block(handle)) return OP1F_FAILED;
+    Memory* m = &memories[handle - 1];
+    m->pool.owner = owner;
+    m->pool.parked = ticket;
+    m->pool.since = op1f_ms();
+    BARRIER();
+    m->state = FREE;
+    return 0;
+}
+
+extern "C" int op1f_memory_retake(u32 owner, u32 ticket, u32* bytes) OP1F_NAMED("op1f_memory_retake");
+extern "C" int op1f_memory_retake(u32 owner, u32 ticket, u32* bytes) {
+    for (u32 i = 0; i < unit.count; ++i) {
+        Memory* m = &memories[i];
+        if (m->slot != BASES || m->state != (u32)FREE || m->pool.parked != ticket || m->pool.owner != owner) continue;
+        m->pool.parked = 0;
+        if (op1f_ms() - m->pool.since >= 2000u || in_closed(m)) return 0;         // a closed stretch's: the pack asks anew
+        *bytes = m->bytes;
+        BARRIER();
+        m->state = GIVEN;
+        return (int)i + 1;
+    }
     return 0;
 }
 
@@ -567,10 +871,12 @@ static void clear_some() {
 extern "C" void op1f_memory_frame() OP1F_NAMED("op1f_memory_frame");
 extern "C" void op1f_memory_frame() {
     if (!unit.enrolled) {
+        find_more();
         enrol();
         BARRIER();
         unit.enrolled = 1;                                                          // the records counted before the word that says they were looked at
         return;
     }
+    guards_check();
     clear_some();
 }

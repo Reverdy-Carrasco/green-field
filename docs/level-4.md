@@ -129,7 +129,7 @@ op1f_text_set(d, TITLE, state.title, 0, OP1F_CENTRE);
 
 | Helper | Behavior |
 | --- | --- |
-| `op1f_remove(card, folder, name)` | Deletes a file from one of your pack's folders. Returns `0` on success |
+| `op1f_remove(card, folder, name)` | Deletes a file from one of your pack's folders. From base 79 `name` may be `<sub>/<file>`, a file in a sub folder ([base 79](base.md#base-79-the-tapes-on-the-unit-and-sub-folders)). Returns `0` on success |
 
 `op1f_remove` returns `OP1F_NO_FILE` if the file does not exist, and `OP1F_NOT_NOW` if called outside your frame function or while disk mode is open. Like level 3's other file helpers, it is frame-function-only. If disk mode is active, wait until `disk` returns to `0` and retry. `sketch` follows this pattern when clearing the board:
 

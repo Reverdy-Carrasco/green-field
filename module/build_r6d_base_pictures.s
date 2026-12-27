@@ -9,7 +9,7 @@
 .global op1f_art_base
 .type op1f_art_base, STT_OBJECT
 op1f_art_base:
-    .long 0x31545241, 4, 11313, 76
+    .long 0x31545241, 6, 15089, 88
     .ascii "base"
     .fill 12, 1, 0
 .global op1f_art_base_path
@@ -27,5 +27,11 @@ op1f_art_base_path:
     .long 5711, 370, 0x6146d245    /* pictures/base/away.svg.make */
     .ascii "perfs.svg"
     .fill 15, 1, 0
-    .long 6081, 5232, 0xa48296dc    /* pictures/base/perfs.svg.make */
+    .long 6081, 5452, 0xd78e18d2    /* pictures/base/perfs.svg.make */
+    .ascii "packs.svg"
+    .fill 15, 1, 0
+    .long 11533, 2854, 0xe984a1aa    /* pictures/base/packs.svg.make */
+    .ascii "reader.svg"
+    .fill 14, 1, 0
+    .long 14387, 702, 0x9fbbfd4c    /* pictures/base/reader.svg.make */
 .size op1f_art_base, .-op1f_art_base

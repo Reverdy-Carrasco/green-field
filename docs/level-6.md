@@ -76,8 +76,8 @@ The `Op1fBlock` struct and its buffer pointers are valid only for the duration o
 
 From base 76 the base switches nothing off for what it declares. Every stage starts, whatever the others declare, and runs as long as the unit's sound keeps its time:
 
-- **The guard.** The base times every audio block whole: the unit's own sound and every pack's stages, effects, engines and LFO waves. When eight blocks within 512 (about three quarters of a second) take more than 90 % of the block's time, the sound is about to crackle, and the base switches off one part: the one whose cost grew the most against the blocks before (the heaviest one when none grew; none at all when the unit's own sound alone runs past the line, which switching packs off would not mend). A stage switched off this way stays off **until the next reboot**; the red box names its pack with `SOUND BUDGET FULL` and the packs that took the most of those blocks. A sound still over loses its next part at the next eight blocks.
-- **One call over `290,000` cycles** (half a block) disables the stage at once until the next reboot (`TOO SLOW, UNTIL RESTART`).
+- **The guard.** The base times every audio block whole: the unit's own sound and every pack's stages, effects, engines and LFO waves. When eight blocks within 512 (about three quarters of a second) take more than 90 % of the block's time, the sound is about to crackle, and the base switches off one part: the one whose cost grew the most against the blocks before (the heaviest one when none grew; none at all when the unit's own sound alone runs past the line, which switching packs off would not mend). A stage switched off this way stays off **until the owner brings it back with the red knob on PERFS** (base 84 and earlier: until the next reboot); the red box names its pack with `SOUND BUDGET FULL` and the packs that took the most of those blocks. A sound still over loses its next part at the next eight blocks. From base 77 the settings' PERFS page keeps it under WHAT HAPPENED: which part went, where it ran, and the moment that caused it, the packs that held the most of it beside the unit's own parts.
+- **One call over `290,000` cycles** (half a block) switches the stage off at once (`TOO SLOW`). From base 85 PERFS can bring it back (see [base 85](base.md#base-85-a-part-switched-off-comes-back)); up to base 84 it stayed off until the next start.
 
 Once disabled, audio bypasses the stage untouched and the base logs the pack name and why. Measurements span call entry to return and therefore include any interrupts serviced mid-call: with a computer holding the unit's USB audio open, many owners' way of playing, that adds 15,000 to 30,000 cycles to a peak (measured by hooligan333 on several engines and effects). Periodic log output reports each stage's call count, peak cycles, and average cycles; the settings' PERFS page shows what each pack costs.
 
@@ -95,11 +95,75 @@ Static zero-initialized pack data is tightly bounded, and pack-code memory is sh
 
 - **Capacity**: starting with base 41, `1` byte to `32 MiB` per ask and up to `64` asks across all packs. The base allocates first from the unit's `63.75 MiB` spare memory pool (`95.75 MiB` in bases 41 to 49; later bases keep 32 MiB of it in reserve for the firmware's own heap, which they top up when it runs out) and falls back to the firmware heap (up to `16 MiB` total for all packs) only when an ask does not fit in spare memory. Bases prior to 41 cap asks at `16 MiB` each, `16 MiB` combined, and `16` asks total. `align` must be a power of two from `4` to `4,096` (default `4`).
 - **Allocation and zeroing**: the base allocates requests on its first frame, ordered by pack filename and then ask order. Memory is zeroed incrementally at `256 KiB` per frame and only exposed once fully cleared. The first `16 MiB` of asks are zeroed first in order, followed by the remainder. `op1f_memory(card, ask)` returns `0` until clearing completes, and returns the stable base pointer thereafter from any thread. One megabyte becomes ready about 4 frames after boot, the first 16 MiB within ~66 frames (matching older bases), and each additional 32 MiB takes ~128 more frames.
+- **More spare memory: heap 1**: at its first frame, before it gives any ask, the base also takes the rest of the firmware's second C heap (`heap_malloc(1)`, 24 MiB at `0x82000000`, which the firmware hardly uses) as a stretch of spare memory of its own, through the C runtime's own allocator, and keeps 1 MiB of that heap free. A pack that takes a block of heap 1 at the firmware's start, before the base's first frame, keeps it; one that asks later finds the 1 MiB. The log says `memory: more spare memory: <KiB> KiB from <first> to <end>, the rest of heap 1`, or why there is none.
+- **More spare memory: the pack room**: under the loader N2, the rest of its 16 MiB pack room (from `0x85000000`) above the packs it placed at this start is a stretch of spare memory too. Packs are placed there only at the start, so the base takes it from the end of the packs, worked out by the door from `user/pk` as an install's room is, or from the end of the last card's pack when that is higher, plus 64 KiB, to the room's end. There is none under the loader N1, and none at a start that finished an install cut short (the log says why). The log says `memory: more spare memory: <KiB> KiB from <first> to <end>, the loader's pack room above the packs`.
+- **Order of the stretches**: an ask takes the first stretch with room for it, and the stretches found at the start (above) come before the two fixed ones. Smaller asks fill them first, and the fixed stretches (32 MiB and 31.75 MiB) stay whole longer for the asks only they can hold: with a large set, two asks of 30 MB each can both be given.
+- **Guards**: each stretch found at the start keeps 4 KiB at each end that is never handed out, filled with a pattern and read back a little every frame. When a word of it has changed, the log says `memory: a guard of the spare memory is changed: ...`, with a line for each block in that stretch and the pack that holds it, and the stretch gives no more blocks: a block given back or parked in it is not handed out again, and its rest no longer counts as free. No pack is switched off and none is told it lost its place: a pack keeps the blocks it has.
 - **Refusal**: an ask is refused if it exceeds 32 MiB, would be the 65th ask, or cannot fit in either spare memory or the heap (which caps pack usage at 16 MiB and reserves 8 MiB free for the firmware). The base logs the refusal with your pack's name and requested size, `op1f_memory` permanently returns `0`, and your pack runs without it. **Handle a `0` return safely** and surface the error on your pack's UI.
 - **The `op1f_memory_2` symbol**: if your pack requires base 41's expanded limits (an ask larger than 16 MiB, or more asks than older bases allow), reference `op1f_memory_2` in your code (for example, by logging it). Older bases will then skip the pack and log the missing symbol.
-- Memory is never freed while the unit is running and is always freshly zeroed on each boot.
+- A startup memory ask keeps its block until restart.
 
 **Stages automatically wait for their memory.** Set `"memory"` on a stage ask to the name of your memory ask. The base will not invoke `process` until that block is zeroed and ready, and will never invoke it if the allocation was refused. `process` can assume the pointer is valid (though checking it once, as `dub` does, is effectively free).
+
+### On-demand working memory
+
+For a feature used only some of the time, such as a sequencer's sound capture, request a block when the feature starts. Omit the corresponding startup ask from the recipe. A pack that keeps both will reserve both. The capability mark is `op1f_memory_dynamic_1`. A required import of the new functions makes older bases skip the pack. To support older bases, use weak imports and check availability before offering the feature.
+
+Call these functions only from the requesting card's frame callback. The base checks the calling frame and the owner of the ticket.
+
+- `op1f_memory_request(card, bytes, align)` returns a positive ticket. The size and alignment limits above apply. Up to 64 tickets can be live across all packs, sharing the base's pool of reusable blocks with effects and engines. The pool has a place for each of them, so tickets never take one an effect or engine needs. A request can fail at runtime. Handle `OP1F_TOO_LARGE` or `OP1F_FAILED` by keeping the feature off and telling the user. Retry on a new user action.
+- `op1f_memory_ready(card, ticket)` returns the zeroed address once clearing finishes. Poll once per frame with the same ticket. A null result means clearing is pending, the ticket is invalid or the caller is outside the owning frame.
+- `op1f_memory_release(card, ticket)` returns 0 on success or `OP1F_FAILED` for an invalid ticket. It can cancel a pending request. Both request and release return `OP1F_NOT_NOW` outside the card's frame.
+
+#### One page per active track
+
+`op1f_memory_page(card)` requests a standard 1 MiB block aligned to 32 bytes. Each page is an independent allocation. Keep one ticket per track or work item and request pages only for the ones in use. A tool with eight tracks and two active captures can start with two pages. Use a separate page for temporary recording space only while needed. Pages can land at unrelated addresses.
+
+For a short break, `op1f_memory_park(card, ticket)` makes a ready block available to other users immediately. On success (0), discard every pointer and keep the old ticket only as a cache key. A block still clearing returns `OP1F_FAILED` and keeps its ticket, so use release to cancel it. A parked block counts against neither the live ticket limit nor the pack's PERFS total.
+
+Within two seconds, `op1f_memory_resume(card, key)` can return a **new positive ticket** to the same data. A result of 0 means the cache missed. Request a fresh block and rebuild the contents. A negative result indicates an error. Both calls require the owning frame. Parking is useful for data that can be recreated. Save edits before parking and discard the key when the track or project changes.
+
+This example runs on the display thread. Call `start` once per activation, poll `ready` each frame and call `stop` when done. A positive start result here means the cache hit, so the caller can skip reloading the same track.
+
+```cpp
+struct TrackBuffer {
+    int ticket, key;
+
+    int start(const Op1fCard* card) {
+        if (ticket) return OP1F_FAILED;
+        int result = key ? op1f_memory_resume(card, key) : 0;
+        if (result < 0) return result;
+        key = 0;
+        bool hit = result > 0;
+        if (!hit) result = op1f_memory_page(card);
+        if (result < 0) return result;
+        ticket = result;
+        return hit ? 1 : 0;
+    }
+
+    void* ready(const Op1fCard* card) {
+        return ticket ? op1f_memory_ready(card, ticket) : nullptr;
+    }
+
+    int stop(const Op1fCard* card) {
+        if (!ticket) return 0;
+        bool cache = ready(card) != nullptr;
+        int result = cache ? op1f_memory_park(card, ticket)
+                           : op1f_memory_release(card, ticket);
+        if (result == 0) {
+            key = cache ? ticket : 0;
+            ticket = 0;
+        }
+        return result;
+    }
+};
+
+static TrackBuffer tracks[8];
+```
+
+For audio, keep the stage running dry until the block is ready. Publish its pointer under the audio mask. Before parking or releasing, detach it under the mask and ensure no reader retains a pointer into it. Unmask before calling the memory API. Closing a page alone does not stop playback.
+
+PERFS counts requested bytes from acceptance through release or parking, including clearing time. The allocator first reuses a fitting free block and clears it before a fresh handoff. If none fits, it can extend a free block at the end of either spare RAM region in place. Separate blocks stay separate and the heap and spare-memory cursors do not rewind, so the free-space figure may stay unchanged. A release cannot revive a startup ask that was refused.
 
 ## Pictures that take a place
 
@@ -263,8 +327,8 @@ Shifting right by 6 before multiplying prevents 32-bit overflow across the full 
 | `stage: '<name>' of '<pack>' at <point>, <n> cycles a block declared` | Stage registered at boot |
 | `stage: '<name>' of '<pack>' is left aside: ...` | Stage rejected (a seventeenth stage, invalid struct, or memory refused; bases 75 and earlier also the 174,000 budget) |
 | `stage: '<name>' this period: ...` | Periodic timing stats: calls, peak cycles, average cycles (base 75 and earlier also overruns) |
-| `stage: '<name>' of '<pack>' is switched off until the next start: <n> cycles in one call, ...` | One call over 290,000 cycles |
-| `stage: '<name>' of '<pack>' is switched off until the next start: the sound ran out of time and it grew or took the most, ...` | Base 76: the guard chose this stage; its mean cycles a block in the blocks over, and before |
+| `stage: '<name>' of '<pack>' is switched off until PERFS brings it back: <n> cycles in one call, ...` | One call over 290,000 cycles |
+| `stage: '<name>' of '<pack>' is switched off until PERFS brings it back: the sound ran out of time and it grew or took the most, ...` | Base 76: the guard chose this stage; its mean cycles a block in the blocks over, and before |
 | `guard: the sound ran past 90% of its block eight times in a window ...: a part of '<pack>' switched off, ...` | Base 76: the guard tripped; the part's own line follows |
 | `guard: the unit's own sound ran past 90% of its block eight times ...: no pack part switched off` | Base 76: the unit's own sound alone was over the line; said once, then at most every 10 seconds |
 | `memory: '<name>' of '<pack>' is given <bytes> bytes at ...` | Memory granted, with remaining space (`of the spare memory stay` or `stay free` for heap) |
@@ -276,7 +340,7 @@ Shifting right by 6 before multiplying prevents 32-bit overflow across the full 
 | `options: wrote user/pf/.options, ...` | Options file saved after an edit, or `could NOT write` |
 | `options: '<pack>' opens its page` | User pressed the ochre knob on your pack under PACKS, invoking `open` |
 
-**On the screen (base 70).** When the base leaves a pack's stage or memory ask aside, or switches a stage off, the unit shows it too, with the log lines above unchanged: a red box at the top left, in the look of the `LOW MEMORY` notice (just under that notice while it is up), one line a pack, such as `DUB IS OFF: SOUND BUDGET FULL`, at most three, then `AND 2 MORE`. The reasons read `SOUND BUDGET FULL` (base 76: the unit's sound ran out of time and this part grew the most, or took the most when none grew; bases 70 to 75: the 174,000 cycles a block the declarations shared), `TOO MANY SOUND PACKS` (a seventeenth stage), `NO MEMORY LEFT` (a memory ask refused at the start, or a stage whose memory was refused), `ITS FILE IS NOT IN ORDER` (an ask whose name, table or declared cost the base cannot take) and `TOO SLOW, UNTIL RESTART` (a stage or an engine switched off for one call; from base 76 `TOO SLOW` for an effect or a wave, which come back at the next pick). When the sound or the memory ran out, a last line, `MOST HELD BY ECHO, DRONE`, names the one or two other packs that hold the most of it: for the sound, from base 76 what they took of the blocks that ran out of time, measured, each at least 2 % of a block (bases 70 to 75: their stages' declared cycles, and for the count of stages too), bytes for the memory; `SOUND MOST HELD BY` and `MEMORY MOST HELD BY` when both ran out. The box comes at the start, and when a part is switched off while it plays (from base 76 a pack's effect, engine or LFO wave too, not only a stage), and stays 8 seconds, counted again each time another pack or another shortage joins it. Memory asked after the start, for a pack's effect or engine, is not in it: the pack is told and may ask for less. From base 76 a pack whose effect or wave is picked again after a switch-off leaves the box. From base 75, the PERFS entry of the settings shows what each pack costs, measured ([base](base.md#base-75-what-each-pack-costs-on-a-page)).
+**On the screen (base 70).** When the base leaves a pack's stage or memory ask aside, or switches a stage off, the unit shows it too, with the log lines above unchanged: a red box at the top left, in the look of the `LOW MEMORY` notice (just under that notice while it is up), one line a pack, such as `DUB IS OFF: SOUND BUDGET FULL`, at most three, then `AND 2 MORE`. The reasons read `SOUND BUDGET FULL` (base 76: the unit's sound ran out of time and this part grew the most, or took the most when none grew; bases 70 to 75: the 174,000 cycles a block the declarations shared), `TOO MANY SOUND PACKS` (a seventeenth stage), `NO MEMORY LEFT` (a memory ask refused at the start, or a stage whose memory was refused), `ITS FILE IS NOT IN ORDER` (an ask whose name, table or declared cost the base cannot take) and `TOO SLOW` (a part switched off for one call; up to base 84 `TOO SLOW, UNTIL RESTART` for a stage or an engine). When the sound or the memory ran out, a last line, `MOST HELD BY ECHO, DRONE`, names the one or two other packs that hold the most of it: for the sound, from base 76 what they took of the blocks that ran out of time, measured, each at least 2 % of a block (bases 70 to 75: their stages' declared cycles, and for the count of stages too), bytes for the memory; `SOUND MOST HELD BY` and `MEMORY MOST HELD BY` when both ran out. The box comes at the start, and when a part is switched off while it plays (from base 76 a pack's effect, engine or LFO wave too, not only a stage), and stays 8 seconds, counted again each time another pack or another shortage joins it. Memory asked after the start, for a pack's effect or engine, is not in it: the pack is told and may ask for less. From base 76 a pack whose effect or wave is picked again after a switch-off leaves the box. From base 75, the PERFS entry of the settings shows what each pack costs, measured ([base](base.md#base-75-what-each-pack-costs-on-a-page)).
 
 ## Limits, in one place
 
@@ -285,7 +349,7 @@ Shifting right by 6 before multiplying prevents 32-bit overflow across the full 
 | Insertion points | 3: `instrument` (post-FX), `master_in` (pre-FX), `master_out` (post-FX) |
 | Declared cost per stage | `1` to `116,000` cycles per block |
 | Combined cost | None from base 76: every stage starts. Bases 75 and earlier: `174,000` cycles per block of declarations (`instrument` stages counted twice) |
-| Disabled until the next reboot | Base 76: 8 blocks within 512 over 90 % of the block's time, and this stage grew the most (or, none grown, cost the most); bases 75 and earlier: 8 calls in 1 second exceeding both `2 × cycles` and `cycles + 20,000`. Always: 1 call exceeding `290,000` cycles |
+| Disabled until PERFS brings it back (base 84 and earlier: until the next reboot) | Base 76: 8 blocks within 512 over 90 % of the block's time, and this stage grew the most (or, none grown, cost the most); bases 75 and earlier: 8 calls in 1 second exceeding both `2 × cycles` and `cycles + 20,000`. Always: 1 call exceeding `290,000` cycles |
 | `process` stack limit | 1 KiB total including callees |
 | Total stages | 16 across all packs |
 | Working memory (base 41+) | Up to 32 MiB per ask, 64 asks total, alignment 4–4,096; 63.75 MiB spare pool first (95.75 MiB in bases 41 to 49), then up to 16 MiB heap with 8 MiB kept free |

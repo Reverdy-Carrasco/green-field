@@ -197,6 +197,13 @@
    "name": "The call that writes the unit's catalog of sequencers, effects and engines back to its file."
   },
   {
+   "address": "0x8c0c106e",
+   "length": 8,
+   "sum": "0x0331ba4e",
+   "group": "base",
+   "name": "In the opening of the list of sequencers, the synth's and the drum's: the call that finds the row of the sequencer in use, where the list opens."
+  },
+  {
    "address": "0x848d8668",
    "length": 4,
    "sum": "0x6c7f59d7",
@@ -533,6 +540,13 @@
    "name": "The entry of the function that puts an engine picked in the unit's list on a drum sound."
   },
   {
+   "address": "0x8d4f7ba2",
+   "length": 8,
+   "sum": "0x7977a17e",
+   "group": "base",
+   "name": "The entry of the function that gives the row the drum's sound list opens its cursor on for a drum sound. The list calls it as it opens, and nothing else in the firmware does."
+  },
+  {
    "address": "0x8f00ba38",
    "length": 8,
    "sum": "0xd0f0e34c",
@@ -748,6 +762,76 @@
    "sum": "0xfbd91a5a",
    "group": "base",
    "name": "In the taking in of a drum kit copied onto the unit's disk: the call of the check of the sound's document."
+  },
+  {
+   "address": "0x8c0d7246",
+   "length": 8,
+   "sum": "0x091cf3ee",
+   "group": "base",
+   "name": "In the function that makes the rows of the tape list, once a place: the call of the test that says the place holds no tape."
+  },
+  {
+   "address": "0x8c0d865c",
+   "length": 8,
+   "sum": "0xe5548b90",
+   "group": "base",
+   "name": "In the tape list's delete: the load of the list's tape type and the call that picks the tape to load next."
+  },
+  {
+   "address": "0x8c0c1b1c",
+   "length": 8,
+   "sum": "0xb0587296",
+   "group": "base",
+   "name": "The entry of the function that writes what is in use (the tape's position, its loop, the tempo, the mixer) into the tape's document."
+  },
+  {
+   "address": "0x8d4fb41a",
+   "length": 8,
+   "sum": "0x6fcbf8b4",
+   "group": "base",
+   "name": "In the copy of a tape, where its map is opened to be read: the call of the disk's open."
+  },
+  {
+   "address": "0x8fc221da",
+   "length": 8,
+   "sum": "0x6fcbf8b4",
+   "group": "base",
+   "name": "In the opening of a tape's map, to read it and to write it: the call of the disk's open."
+  },
+  {
+   "address": "0x8fc22e44",
+   "length": 8,
+   "sum": "0x819b1972",
+   "group": "base",
+   "name": "In the writing of a tape's map: the rename of the temporary file over the good one, with the hand-over of its second path."
+  },
+  {
+   "address": "0x8c0d79cc",
+   "length": 8,
+   "sum": "0x38d9668c",
+   "group": "base",
+   "name": "The entry of the tape list's new tape."
+  },
+  {
+   "address": "0x8c0d838c",
+   "length": 8,
+   "sum": "0x7a196008",
+   "group": "base",
+   "name": "The entry of the tape list's copy of a tape."
+  },
+  {
+   "address": "0x8fcbbe16",
+   "length": 8,
+   "sum": "0x59645f6a",
+   "group": "base",
+   "name": "In the disk mode, where the tape of a folder is looked for by the folder's name: the call that shortens the name to 12 letters, in lower case, with the hand-over of its first argument and the step behind it."
+  },
+  {
+   "address": "0x8fcbbcde",
+   "length": 8,
+   "sum": "0xc939e9a2",
+   "group": "base",
+   "name": "In the disk mode, where a tape's folder is given a new name on the computer: the call that shortens the name to 12 letters, in lower case, with the hand-over of its two arguments."
   }
  ],
  "image": [
@@ -951,6 +1035,12 @@
      "form": "call",
      "target": "op1f_seq_catalog_write",
      "does": "A call to ours, which leaves out what the packs added and then makes the firmware's call, so that the file holds the unit's own entries only."
+    },
+    {
+     "address": "0x8c0c106e",
+     "form": "call",
+     "target": "op1f_seq_list_row",
+     "does": "A call to ours, which answers the row of a sequencer a pack added by its number, so that the list opens on it where its row shows a label or is only in the drum's list; for any other sequencer the firmware's call as it was (base 86)."
     },
     {
      "address": "0x848d8668",
@@ -1269,6 +1359,15 @@
      "does": "A jump to ours, which puts a pack's drum engine on a drum sound that plays the drum sampler (the sound stays as it is) or takes it off, and lets the firmware's function run (through a trampoline) for every other pick."
     },
     {
+     "address": "0x8d4f7ba2",
+     "form": "jump",
+     "target": "op1f_drum_row_entry",
+     "room": "op1f_drum_row_room",
+     "copies": 14,
+     "sum": "0x1d10b635",
+     "does": "A jump to ours, which answers with the row of the pack's drum engine while the drum sound rides one, so that the list opens on it, and lets the firmware's function run (through a trampoline) otherwise."
+    },
+    {
      "address": "0x8f00ba38",
      "form": "jump",
      "target": "op1f_sample_dd_stub",
@@ -1360,7 +1459,7 @@
      "address": "0x8d4f135a",
      "form": "call",
      "target": "op1f_effect_hide_stub",
-     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 60); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
+     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 60), and in the synth's list of sequencers the text of the row of a sequencer for the drum only (base 86); every other row goes on with the two loads as the firmware made them."
     },
     {
      "address": "0x8f01150c",
@@ -1469,6 +1568,72 @@
      "form": "call",
      "target": "op1f_keeps_import_check",
      "does": "A call to ours, which makes the firmware's call with the registers as they came and, when the check takes the sound, puts back the members of the base and of packs that it left out."
+    },
+    {
+     "address": "0x8c0d7246",
+     "form": "call",
+     "target": "op1f_tape_row",
+     "does": "A call to ours, which makes the firmware's call and, where a tape is there, answers as for a place with none while a pack hides it and it is not the loaded one; with nothing hidden, the firmware's answer."
+    },
+    {
+     "address": "0x8c0d865c",
+     "form": "call",
+     "target": "op1f_tape_next_stub",
+     "does": "A call to our stub, which does the load and, while a pack hides a place, picks the tape to load next in the firmware's order without the hidden ones; with nothing hidden, or no other tape there, the firmware's pick."
+    },
+    {
+     "address": "0x8c0c1b1c",
+     "form": "jump",
+     "target": "op1f_tape_saver",
+     "room": "op1f_tape_saver_room",
+     "copies": 8,
+     "does": "A jump to ours, which runs the firmware's function (through a trampoline) unless a tape load a pack asked for is under way: then nothing is written, and it is asked for again behind the load. The base calls the function itself right before such a load, for the tape left. Here ours also gives back the memory such a load left behind."
+    },
+    {
+     "address": "0x8d4fb41a",
+     "form": "call",
+     "target": "op1f_map_open",
+     "does": "The same call to ours in the copy of a tape, which would else leave the map and the recordings out of the copy."
+    },
+    {
+     "address": "0x8fc221da",
+     "form": "call",
+     "target": "op1f_map_open",
+     "does": "A call to ours, which makes the same call, and once more when the answer is the handle 0: the firmware takes a 0 for no file, so the map is handed over with another handle and the 0 is closed."
+    },
+    {
+     "address": "0x8fc22e44",
+     "form": "call",
+     "target": "op1f_map_swap",
+     "does": "A call to ours, which reads the temporary file back and renames it over the good map only when it holds the map in memory, whole; else it removes the temporary, keeps the good map and says so in the log."
+    },
+    {
+     "address": "0x8c0d79cc",
+     "form": "jump",
+     "target": "op1f_map_new",
+     "room": "op1f_map_new_room",
+     "copies": 8,
+     "does": "A jump to ours, which runs the firmware's function (through a trampoline) unless under 2 MiB are free on the disk and another tape is there: then nothing is begun and the screen says DISK FULL."
+    },
+    {
+     "address": "0x8c0d838c",
+     "form": "jump",
+     "target": "op1f_map_copy",
+     "room": "op1f_map_copy_room",
+     "copies": 8,
+     "does": "A jump to ours, which runs the firmware's function (through a trampoline) unless under 2 MiB are free on the disk: then nothing is begun and the screen says DISK FULL."
+    },
+    {
+     "address": "0x8fcbbe16",
+     "form": "call",
+     "target": "op1f_tape_folder_stub",
+     "does": "A call to our stub, which hands the name on whole when a tape on the unit has that very name, so that the folder of a tape with a long name, or one with capitals, opens that tape and no new one is made; every other name is shortened by the firmware's call as before. A folder made on the computer never gets a name another tape has: the whole name, or a number behind it, instead of the shortened one. Then the step behind it."
+    },
+    {
+     "address": "0x8fcbbcde",
+     "form": "call",
+     "target": "op1f_tape_rename_stub",
+     "does": "A call to our stub, which shortens the new name by the firmware's call as before, unless another tape has that name: then the whole new name is used, and when a tape has that too or it is over 36 letters, the tape keeps the name it has. So two tapes never get one name, by which the computer would delete the wrong one."
     }
    ]
   }

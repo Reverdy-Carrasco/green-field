@@ -21,5 +21,8 @@
   ],
   "picture": {
     "path": "packs/vu/picture.png"
+  },
+  "manual": {
+    "path": "packs/vu/README.md"
   }
 }

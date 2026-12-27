@@ -40,8 +40,13 @@
 //   - A name may hold one sub folder, <sub>/<file>: sub one to sixteen of a-z 0-9 _ -, the file as before; a save
 //     makes the sub folder when it is missing.
 //   - op1f_sound_set_save: a kind's eight documents with the base's members, as one file shaped as the unit's own
-//     slots file (the keeps unit's op1f_keeps_sound_set: that file read once).
-//   - op1f_sound_give: the slot's own recording file renamed into the pack's folder.
+//     slots file (the keeps unit's op1f_keeps_sound_set: that file read once). Base 79: in steps, one a frame, each
+//     with one of the firmware's heavy calls (the file's bytes read, one element parsed, the write, the rename), answering 0
+//     until the file has landed: a drum set in one call took up to 135 ms of a frame on an emulated unit with the unit's
+//     timing. Before the rename the slots file's types are read again (as a give's): a change since the save's read
+//     (a write of a slot between two steps, no hold seen) begins the save anew.
+//   - op1f_sound_give: the slot's own recording file renamed into the pack's folder. Base 79: the slot's type from the
+//     slots file's bytes read in that frame (once a frame a kind for all of the frame's gives) and scanned, no parse.
 //   - op1f_sound_set_load: element [slot] of a set (taken at the list job's read, module/build_b55_folder.h, the slot
 //     being the job's), its recording the stock-named file beside the set (synth_N.raw, drum_N.raw); with
 //     OP1F_SOUND_TAKE_FILE the copy places rename that file onto the slot's own instead of copying it.
@@ -97,8 +102,18 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* t
 extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) OP1F_NAMED("op1f_keeps_sound_set");
 // Base 58: element [slot] of a set: its type into `type` (`room` bytes); 1 an object, -1 none (module/build_r6b_keeps.cpp).
 extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_type");
+// Base 79: op1f_keeps_sound_set in parts, with no copy: `list` made empty and the slots file's bytes read into the
+// firmware string `text` (its bytes, or -1); then one element a call, parsed from its text (a firmware string) into a
+// new element at the end of `list`, its type and the slot's values taken (the members put, or -1 not parsed).
+extern "C" int op1f_keeps_set_text(u32 host, void* list, void* text) OP1F_NAMED("op1f_keeps_set_text");
+extern "C" int op1f_keeps_set_element(u32 host, void* list, u32 index, void* element, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_element");
 // Base 72: the tape write's turn, at the end of every key turn (module/build_b72_tape_write.cpp).
 extern "C" void op1f_tape_write_turn(void) OP1F_NAMED("op1f_tape_write_turn");
+// Behind base 82: a tape asked for by a pack (module/build_b83_tape_asks.cpp), behind the write's.
+extern "C" void op1f_tape_asks_turn(void) OP1F_NAMED("op1f_tape_asks_turn");
+// Base 84: a tape whose map the disk had no room for, saved again (module/build_b84_map_whole.cpp), behind it.
+extern "C" void op1f_map_turn(void) OP1F_NAMED("op1f_map_turn");
+extern "C" void op1f_tape_controls_turn(void) OP1F_NAMED("op1f_tape_controls_turn");     // Base 87: the tape's controls for a pack (module/build_b87_tape_controls.cpp)
 
 #ifdef OP1F_HOST
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
@@ -232,6 +247,22 @@ struct Request { u32 kind, slot, flags; char path[PATH]; };
 // job takes the flags it was posted with: the path and OP1F_SOUND_TAKE_FILE.
 struct Mark { u32 valid, flags; char path[PATH]; };
 
+// Base 79: a set save under way, keyed by its card, folder, path and kind: its step (SET_NONE: none), the frame of its
+// last call; the list it writes (a JSON value of the firmware's, sixteen bytes), the slots file's text (a firmware
+// string) and the scan's place in it, the elements parsed, the members put; the cycles of the read, of the costliest
+// element, of the write and of the end; the eight types of the text it read (types_scan), for the end's comparison.
+struct SetSave {
+    u32 step, kind, folder, last;
+    const Op1fCard* card;
+    char path[PATH];
+    u32 document[4];
+    u32 text[7];
+    u32 at, elements;
+    int members;
+    u32 took[4];
+    char types[SLOTS][TYPE_ROOM];
+};
+
 static struct {
     Request queue[QUEUE];
     volatile u32 in, out;                       // in: written with the interrupts masked; out: the key thread's
@@ -270,7 +301,7 @@ static struct {
     // Base 58. The key thread's marks of its last post a slot; the background worker's binding of the set job it runs
     // (set at the job's read, read at its recording's load and copy); the takes made and the ones that fell back to the
     // job's copy (the worker's counts), said by the display thread; the types of a kind's eight slots read this frame
-    // (for the gives, cleared by the frame's call).
+    // (for the gives, cleared by the frame's call; base 79: 1 read, 2 the read gave none).
     Mark mark[2][SLOTS];
     const void* volatile set_job[2];
     u32 set_slot[2], set_take[2];
@@ -289,6 +320,14 @@ static struct {
     // The key thread's: listed slots left for a later turn while the unit goes to another instrument or slot (settled);
     // the display thread wakes the key loop for them at its next frame.
     volatile u32 held_back;
+    // Base 79, the display thread's: the frames, counted by the frame's call; the set save under way (op1f_sound_set_save,
+    // one step a frame) and the frame + 1 of the last step of any; the set saves dropped since the start; the set's
+    // temporary file left by a drop while the disk mode was open, for the first frame outside it.
+    u32 frame;
+    SetSave set;
+    u32 set_stepped, sets_dropped, set_left;
+    // Base 79, the display thread's: the gives' reads of the slots files for the types since the start, the last one's cycles.
+    u32 types_reads, types_took;
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -761,13 +800,20 @@ static int stall(int take) {
 // word and the busy byte looked at (seen on the unit: the byte may stay set with no job running after a drum job that
 // never flagged, until the next job); a stall of our posts wakes the key loop once, so that its turn gives them up and
 // says the batch's line. The list jobs of each slot looked for: a slot's count of frames in a row with none, for the
-// save. A new frame: a save may copy a recording again.
+// save. A new frame: a save may copy a recording again, the gives read the types anew. Base 79: a set save under way
+// that had no call at the last frame is dropped; the set's temporary file left by a drop in the disk mode is removed
+// once the disk mode is closed.
 static u32 jobs_holding(int writes);
+static void set_drop();
+static void set_temporary_gone();
 extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame");
 extern "C" void op1f_sounds_frame() {
+    sounds.frame = sounds.frame + 1u;
+    if (sounds.set.step && sounds.frame - sounds.set.last > 1u) set_drop();
+    if (sounds.set_left && !RD32(DISK_OPEN)) set_temporary_gone();
+    sounds.types_known[0] = sounds.types_known[1] = 0;
     sounds.copied_this_frame = 0;
     sounds.moved_this_frame = 0;
-    sounds.types_known[0] = sounds.types_known[1] = 0;
     u32 lists = jobs_holding(0);
     // Base 58: the takes since the last line, said once no list job runs or waits.
     u32 taken = sounds.taken, failed = sounds.take_failed, missing = sounds.take_missing, kept = sounds.take_kept;
@@ -910,6 +956,16 @@ static int save_held(u32 writes) {
     return jobs_holding(0) != 0u || (jobs_holding(1) & writes) != 0u;
 }
 
+// Base 79: what makes a set save of kind k answer 0, as a hold of that kind's slots file: the save's holds (the disk
+// mode, the busy byte, a list job of any slot now or at either of the last two frames, a write of an element of that
+// kind's slots file) and a load of a slot of the kind queued, or posted and not yet applied.
+static int kind_held(u32 k) {
+    if (save_held(0xffu << ((u32)SLOTS * k))) return 1;
+    for (u32 s = 0; s < (u32)SLOTS; ++s)
+        if (load_pending(k, s)) return 1;
+    return 0;
+}
+
 static int recording_open(u32 k, u32 slot) {
     return RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) != 0;
 }
@@ -1050,14 +1106,6 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
 
 // ---------------------------------------------------------------- base 58: sets and moved recordings
 
-// The eight types of a kind's slots, read once a frame (the display thread): 1 known, 0 the slots file gave none.
-static int types_of(u32 k) {
-    if (sounds.types_known[k]) return 1;
-    if (op1f_keeps_sound_set(k, 0, &sounds.types[k][0][0], (u32)TYPE_ROOM) < 0) return 0;
-    sounds.types_known[k] = 1;
-    return 1;
-}
-
 // Whether a type has a recording: 1 a sampler (synth) or kit (drum), 0 another type, -1 no type said.
 static int type_recorded(u32 k, const char* type) {
     if (!type[0]) return -1;
@@ -1067,22 +1115,200 @@ static int type_recorded(u32 k, const char* type) {
     return type[t] == recorded[t] ? 1 : 0;
 }
 
-// The document written to the temporary file and renamed over the pack's file (`path`), as the save's.
-static int document_write(const char* path, void* document, int* bytes) {
-    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
-    u32 temporary[7];
-    with_string(SAVE_TEMPORARY_JSON, temporary);
-    STOCK_JSON_WRITE((const FwString*)temporary, document);
-    string_done(temporary);
-    STOCK_JSON_DESTROY(document);
-    int written = STOCK_FILE_SIZE(SAVE_TEMPORARY_JSON);
-    if (written <= 0) return save_failed(path, "the temporary file was not written", written, 0);
-    if (!STOCK_RENAME(SAVE_TEMPORARY_JSON, path)) return save_failed(path, "it could not be renamed over the pack's file", 0, 0);
-    if (STOCK_FILE_SIZE(path) != written) return save_failed(path, "the file's size afterwards is not what was written", STOCK_FILE_SIZE(path), 0);
-    *bytes = written;
+// Base 79: the set save's steps, one a frame, each with one of the firmware's heavy calls: the slots file's bytes read
+// (then SET_TEXT), one element of its list parsed a frame, straight into the list made, with the slot's values (SET_PARSED
+// once the list's end is found), the list written to the set's own temporary file (SET_WRITTEN), then the list freed and
+// that file renamed over the pack's (answers 1). Its own temporary file, so that a sound's save between two steps
+// (SAVE_TEMPORARY_JSON) cannot touch it.
+enum { SET_NONE = 0, SET_TEXT = 1, SET_PARSED = 2, SET_WRITTEN = 3 };
+static const char SET_TEMPORARY_JSON[] = "tmp/op1f_set.json";
+
+static int same_path(const char* a, const char* b) {
+    for (u32 i = 0; i < (u32)PATH; ++i) {
+        if (a[i] != b[i]) return 0;
+        if (!a[i]) return 1;
+    }
     return 1;
 }
 
+// Whole milliseconds at 400 MHz: 1024 cycles are 671 / 2^18 of a millisecond (no division by 400,000: no runtime).
+static u32 ms_of(u32 cycles) { return ((cycles >> 10) * 671u) >> 18; }
+
+// Whole microseconds at 400 MHz below 2^24 cycles (8 cycles are 1311 / 2^16 of 50 microseconds), else by the
+// milliseconds: no division by 400, no runtime.
+static u32 us_of(u32 cycles) { return cycles < (1u << 24) ? ((cycles >> 3) * 1311u) >> 16 : ms_of(cycles) * 1000u; }
+
+// The slots file's text the save holds: its characters and its bytes.
+static char* set_chars() {
+    FwString* s = (FwString*)sounds.set.text;
+    return s->capacity >= 16u ? (char*)s->chars.pointer : s->chars.inline_chars;
+}
+static u32 set_bytes() { return ((const FwString*)sounds.set.text)->size; }
+
+// From `at`, past white space: the place of the next character (`n` at the text's end).
+static u32 set_skip(const char* t, u32 at, u32 n) {
+    while (at < n && (t[at] == ' ' || t[at] == '\t' || t[at] == '\n' || t[at] == '\r')) ++at;
+    return at;
+}
+
+// The end of the text whose opening quote is at `at`: the place just after its closing quote (a backslash takes the
+// character after it into the text); `n` when it is not closed.
+static u32 text_end(const char* t, u32 at, u32 n) {
+    for (++at; at < n; ++at) {
+        if (t[at] == '\\') ++at;
+        else if (t[at] == '"') return at + 1u;
+    }
+    return n;
+}
+
+// The end of the value that begins at `at`: the place of the first , ] or } outside every text and every bracket of
+// the value's own; `n` when there is none.
+static u32 value_end(const char* t, u32 at, u32 n) {
+    u32 depth = 0;
+    while (at < n) {
+        char c = t[at];
+        if (c == '"') {
+            at = text_end(t, at, n);
+            continue;
+        }
+        if (c == '[' || c == '{') ++depth;
+        else if (c == ']' || c == '}' || c == ',') {
+            if (depth == 0) return at;
+            if (c != ',') --depth;
+        }
+        ++at;
+    }
+    return n;
+}
+
+// The end of the list's element that begins at `at`: the place of the , or ] after it; `n` when there is none.
+static u32 set_element_end(const char* t, u32 at, u32 n) {
+    u32 end = value_end(t, at, n);
+    return end < n && t[end] == '}' ? n : end;
+}
+
+// Base 79: the eight types of a slots file's text (`n` bytes), as the plain reader's would give them: each of its
+// list's first eight elements' own member "type" when that is a text (its characters, a backslash's taken as it comes,
+// at most TYPE_ROOM - 1), else empty (not an object, no such member, another value; the last such member counts);
+// found by a scan that respects texts, escapes and nesting, no parse. 1 known, 0 no list or one that breaks off before
+// its end or its eighth element.
+static int types_scan(const char* t, u32 n, char types[SLOTS][TYPE_ROOM]) {
+    for (u32 s = 0; s < (u32)SLOTS; ++s) types[s][0] = 0;
+    u32 at = set_skip(t, 0, n);
+    if (at >= n || t[at] != '[') return 0;
+    at = set_skip(t, at + 1u, n);
+    if (at < n && t[at] == ']') return 1;
+    for (u32 slot = 0; slot < (u32)SLOTS; ++slot) {
+        if (at >= n) return 0;
+        if (t[at] == '{') {
+            at = set_skip(t, at + 1u, n);
+            while (at < n && t[at] == '"') {
+                u32 key = at + 1u, key_end = text_end(t, at, n);
+                at = set_skip(t, key_end, n);
+                if (at >= n || t[at] != ':') return 0;
+                at = set_skip(t, at + 1u, n);
+                if (key_end - key == 5u && t[key] == 't' && t[key + 1u] == 'y' && t[key + 2u] == 'p' && t[key + 3u] == 'e') {
+                    u32 c = 0;
+                    if (at < n && t[at] == '"')
+                        for (u32 v = at + 1u; v < n && t[v] != '"' && c + 1u < (u32)TYPE_ROOM; ++v) {
+                            if (t[v] == '\\' && v + 1u < n) ++v;
+                            types[slot][c++] = t[v];
+                        }
+                    types[slot][c] = 0;
+                }
+                at = value_end(t, at, n);
+                if (at >= n || t[at] != ',') break;
+                at = set_skip(t, at + 1u, n);
+            }
+            if (at >= n || t[at] != '}') return 0;
+            at = set_skip(t, at + 1u, n);
+        } else
+            at = value_end(t, at, n);
+        if (at >= n) return 0;
+        if (t[at] == ']') return 1;
+        if (t[at] != ',') return 0;
+        at = set_skip(t, at + 1u, n);
+    }
+    return 1;
+}
+
+// The eight types of a kind's slots for this frame's gives (the display thread): 1 known, 0 the slots file gave none.
+// Base 79: the file's bytes read at most once a frame a kind (forgotten at each frame's start, op1f_sounds_frame: a
+// write of a slot may begin and end between two frames unseen), scanned (types_scan), freed.
+static int types_of(u32 k) {
+    if (sounds.types_known[k]) return sounds.types_known[k] == 1u;
+    u32 began = CYCLES_NOW();
+    u32 text[7];
+    with_string("", text);
+    int bytes = op1f_keeps_set_text(k, 0, text);
+    int got = bytes > 0 ? types_scan(fw_text((const FwString*)text), (u32)bytes, sounds.types[k]) : 0;
+    string_done(text);
+    sounds.types_took = CYCLES_NOW() - began;
+    sounds.types_reads = sounds.types_reads + 1u;
+    sounds.types_known[k] = got ? 1u : 2u;
+    return got;
+}
+
+// Whether two rooms of eight types (TYPE_ROOM bytes each) hold the same texts.
+static int types_same(const char* a, const char* b) {
+    for (u32 s = 0; s < (u32)SLOTS * (u32)TYPE_ROOM; s += (u32)TYPE_ROOM)
+        for (u32 c = s; c < s + (u32)TYPE_ROOM; ++c) {
+            if (a[c] != b[c]) return 0;
+            if (!a[c]) break;
+        }
+    return 1;
+}
+
+// The list's end reached: the text freed. Its types serve no give: read at an earlier frame.
+static void set_parsed() {
+    string_done(sounds.set.text);
+    sounds.set.step = SET_PARSED;
+}
+
+// The set's temporary file removed; left while the disk mode is open (no file work then), for the first frame outside
+// it (op1f_sounds_frame) or the next set's write.
+static void set_temporary_gone() {
+    if (RD32(DISK_OPEN)) {
+        sounds.set_left = 1;
+        return;
+    }
+    sounds.set_left = 0;
+    STOCK_FILE_REMOVE(SET_TEMPORARY_JSON);
+}
+
+// The save under way dropped: its list freed, its text freed while held, its temporary file removed once written.
+static void set_drop() {
+    if (sounds.set.step == (u32)SET_NONE) return;
+    STOCK_JSON_DESTROY(sounds.set.document);
+    if (sounds.set.step == (u32)SET_TEXT) string_done(sounds.set.text);
+    if (sounds.set.step == (u32)SET_WRITTEN) set_temporary_gone();
+    sounds.set.step = SET_NONE;
+    sounds.sets_dropped = sounds.sets_dropped + 1u;
+}
+
+// Its last step failed (its list freed already): the temporary file removed, said, OP1F_FAILED.
+static int set_failed(const char* path, const char* step, int a) {
+    sounds.set.step = SET_NONE;
+    set_temporary_gone();
+    if (may_say()) STOCK_LOG(1, LOG_FILE, 5, "sounds: could NOT save %s: %s (%d)", path, step, a);
+    return OP1F_FAILED;
+}
+
+// The slots file gave no set (not read, not a list, an element that does not parse): not now, said once a start.
+static int set_none(u32 k) {
+    if (!sounds.document_said) {
+        sounds.document_said = 1;
+        if (may_say()) STOCK_LOG(3, LOG_FILE, 7, "sounds: the %s slots file gave no set: not now", k == (u32)DRUM ? "drum" : "synth");
+    }
+    return 0;
+}
+
+// One save under way, keyed by card, folder, path and kind; it moves only inside a call from its pack's frame function,
+// one step a frame (and no step of any set save twice in a frame). A call for another save answers 0 while it is under
+// way; one that had no call at the last frame was dropped at this frame's start (op1f_sounds_frame), and the call begins
+// anew. Every hold of the save's (kind_held), seen at any step, drops the work, so that the file written is the slots as
+// read; and so does, at the last step before the rename, a slot's type in the slots file read again that is not the
+// one the save read (a write of a slot begun and ended between two steps, no hold seen), or a read again that fails.
 extern "C" int op1f_sound_set_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind) {
     if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
     char json_path[PATH];
@@ -1090,29 +1316,105 @@ extern "C" int op1f_sound_set_save(const Op1fCard* card, unsigned folder, const 
     if (got < 0) return got;
     if (!from_frame(card)) return OP1F_NOT_NOW;
     u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
-    if (save_held(0xffu << ((u32)SLOTS * k))) return 0;
-    for (u32 s = 0; s < (u32)SLOTS; ++s)
-        if (load_pending(k, s)) return 0;
-    // The kind's slots file read once: the set, and the eight types (kept for this frame's gives).
-    u32 document[4] = { 0, 0, 0, 0 };
-    int members = op1f_keeps_sound_set(k, document, &sounds.types[k][0][0], (u32)TYPE_ROOM);
-    if (members < 0) {
-        STOCK_JSON_DESTROY(document);
-        if (!sounds.document_said) {
-            sounds.document_said = 1;
-            if (may_say()) STOCK_LOG(3, LOG_FILE, 7, "sounds: the %s slots file gave no set: not now", k == (u32)DRUM ? "drum" : "synth");
-        }
+    SetSave* job = &sounds.set;
+    int mine = job->step != (u32)SET_NONE && job->card == card && job->folder == (u32)folder && job->kind == k && same_path(job->path, json_path);
+    if (job->step != (u32)SET_NONE && !mine) return 0;
+    if (mine) job->last = sounds.frame;
+    if (sounds.set_stepped == sounds.frame + 1u) return 0;
+    if (kind_held(k)) {
+        if (mine) set_drop();
         return 0;
     }
-    sounds.types_known[k] = 1;
-    sub_folder_make(name, json_path);
-    int written = 0;
-    int done = document_write(json_path, document, &written);
-    if (done != 1) return done;
+    sounds.set_stepped = sounds.frame + 1u;
+    u32 began = CYCLES_NOW();
+    if (!mine) {
+        // The kind's slots file's bytes, read once: a list, or no set.
+        with_string("", job->text);
+        int bytes = op1f_keeps_set_text(k, job->document, job->text);
+        u32 n = bytes > 0 ? (u32)bytes : 0u, at = 0;
+        const char* t = set_chars();
+        if (n) at = set_skip(t, 0, n);
+        if (at >= n || t[at] != '[' || !types_scan(t, n, job->types)) {
+            STOCK_JSON_DESTROY(job->document);
+            string_done(job->text);
+            return set_none(k);
+        }
+        job->card = card;
+        job->folder = folder;
+        job->kind = k;
+        text_put(job->path, 0, json_path);
+        job->last = sounds.frame;
+        job->members = 0;
+        job->elements = 0;
+        job->took[1] = 0;
+        job->step = SET_TEXT;
+        at = set_skip(t, at + 1u, n);
+        job->at = at;
+        if (at < n && t[at] == ']') set_parsed();                  // an empty list
+        job->took[0] = CYCLES_NOW() - began;
+        return 0;
+    }
+    if (job->step == (u32)SET_TEXT) {
+        // One element: its text up to its , or ], parsed into the list with the slot's values.
+        char* t = set_chars();
+        u32 n = set_bytes(), at = job->at, end = set_element_end(t, at, n);
+        if (end >= n) {
+            set_drop();
+            return set_none(k);
+        }
+        char after = t[end];
+        t[end] = 0;
+        u32 element[7];
+        with_string(t + at, element);
+        t[end] = after;
+        u32 index = job->elements;
+        int put = op1f_keeps_set_element(k, job->document, index, element, 0, 0);
+        string_done(element);
+        if (put < 0) {
+            set_drop();
+            return set_none(k);
+        }
+        job->members += put;
+        job->elements = index + 1u;
+        job->at = end + 1u;
+        if (after == ']') set_parsed();
+        u32 took = CYCLES_NOW() - began;
+        if (took > job->took[1]) job->took[1] = took;
+        return 0;
+    }
+    if (job->step == (u32)SET_PARSED) {
+        sub_folder_make(name, json_path);
+        if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
+        u32 temporary[7];
+        with_string(SET_TEMPORARY_JSON, temporary);
+        STOCK_JSON_WRITE((const FwString*)temporary, job->document);
+        string_done(temporary);
+        sounds.set_left = 0;                                         // a file left by a drop: this write's now
+        job->step = SET_WRITTEN;
+        job->took[2] = CYCLES_NOW() - began;
+        return 0;
+    }
+    // The slots file read again (this frame's read of the gives' when one was made), its types scanned as the save's
+    // were: another type, or no read, drops the work with nothing renamed; the next call begins anew.
+    if (!types_of(k) || !types_same(&job->types[0][0], &sounds.types[k][0][0])) {
+        set_drop();
+        return 0;
+    }
+    STOCK_JSON_DESTROY(job->document);
+    int written = STOCK_FILE_SIZE(SET_TEMPORARY_JSON);
+    if (written <= 0) return set_failed(json_path, "the temporary file was not written", written);
+    if (!STOCK_RENAME(SET_TEMPORARY_JSON, json_path)) return set_failed(json_path, "it could not be renamed over the pack's file", 0);
+    int landed = STOCK_FILE_SIZE(json_path);
+    if (landed != written) return set_failed(json_path, "the file's size afterwards is not what was written", landed);
+    job->step = SET_NONE;
+    job->took[3] = CYCLES_NOW() - began;
     ++sounds.sets_saved;
-    if (may_say())
+    if (may_say()) {
         STOCK_LOG(3, LOG_FILE, 10, "sounds: saved the %s set as %s, %d bytes, %d member(s) of the base", k == (u32)DRUM ? "drum" : "synth", json_path,
-                  written, members);
+                  written, job->members);
+        STOCK_LOG(3, LOG_FILE, 14, "sounds: the %s set's steps: ms read %u, parse %u (the costliest element), write %u, end %u; %u set save(s) dropped since the start",
+                  k == (u32)DRUM ? "drum" : "synth", ms_of(job->took[0]), ms_of(job->took[1]), ms_of(job->took[2]), ms_of(job->took[3]), sounds.sets_dropped);
+    }
     return 1;
 }
 
@@ -1126,6 +1428,7 @@ extern "C" int op1f_sound_give(const Op1fCard* card, unsigned folder, const char
     u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
     u32 bit = 1u << (slot + (u32)SLOTS * k);
     if (save_held(bit) || recording_open(k, slot) || load_pending(k, slot)) return 0;
+    u32 began = CYCLES_NOW();
     if (!types_of(k)) return 0;
     // The slot's own recording file: a sampler or kit's, or one of a slot whose type is not said; a type with none has
     // no recording to give (a file left from an earlier sound stays where it is).
@@ -1153,7 +1456,10 @@ extern "C" int op1f_sound_give(const Op1fCard* card, unsigned folder, const char
     sounds.known[k][slot].valid = 0;
     MASK_ON(mask);
     ++sounds.given;
-    if (may_say()) STOCK_LOG(3, LOG_FILE, 12, "sounds: gave %s to %s, %d bytes", source, target, size);
+    u32 took = CYCLES_NOW() - began;
+    if (may_say())
+        STOCK_LOG(3, LOG_FILE, 12, "sounds: gave %s to %s, %d bytes, %u us (types %u us, %u reads)", source, target, size, us_of(took),
+                  us_of(sounds.types_took), sounds.types_reads);
     return 1;
 }
 
@@ -1400,6 +1706,9 @@ extern "C" void op1f_sounds_key_turn() {
         sounds.pages_said = kept;
     }
     op1f_tape_write_turn();
+    op1f_tape_asks_turn();
+    op1f_map_turn();
+    op1f_tape_controls_turn();
 }
 
 // The knob words' read, at its entry (the display thread): the read's own vector, to be handed back as it stands,

@@ -1,7 +1,7 @@
 {
-  "about": "The example of levels 8 and 10 (docs/level-8.md, docs/level-10.md): an effect in the unit's own lists of effects, for a sound (shift and T3) and for the master (the mixer's list), among the unit's own effects by name. It makes a sound rougher, with bits, rate, drive and mix on the four knobs. It stands on the unit's punch: a sound saved with it keeps punch's name and four knobs, switched off, and plays dry on a unit without the pack. It keeps nothing from one block to the next, so it asks no working memory and has no reset. T3 shows its page, the base's blank page with its name, on which it paints the four values as the sound plays them. It takes no key and no knob, changes no place of the firmware and needs the base. tools/build_all.py builds it into out/examples/.",
+  "about": "The example of levels 8 and 10 (docs/level-8.md, docs/level-10.md): an effect in the unit's own lists of effects, for a sound (shift and T3) and for the master (the mixer's list), among the unit's own effects by name. It makes a sound rougher, with bits, rate, drive and mix on the four knobs. It stands on the unit's punch: a sound saved with it keeps punch's name and four knobs, switched off, and plays dry on a unit without the pack. It keeps nothing from one block to the next, so it asks no working memory and has no reset. T3 shows its page, the base's blank page with its name, on which it paints the four values as the sound plays them. It declares wagons: on a host's wagons (a train's, a mixer's lanes) each wagon plays its own crush, with its own values and page. It takes no key and no knob, changes no place of the firmware and needs the base. tools/build_all.py builds it into out/examples/.",
   "name": "crush",
-  "version": 2,
+  "version": 3,
   "interface": 1,
   "build": "build_r6e_crush",
   "sources": [
@@ -31,6 +31,7 @@
         "process": "crush_process",
         "reset": null,
         "shown": "crush_shown",
+        "wagons": true,
         "params": [
           {
             "name": "bits",

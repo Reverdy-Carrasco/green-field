@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/lilith/picture.png"
+  },
+  "manual": {
+    "path": "packs/lilith/MANUAL.md"
   }
 }

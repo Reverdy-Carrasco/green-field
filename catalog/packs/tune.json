@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/tune/picture.png"
+  },
+  "manual": {
+    "path": "packs/tune/README.md"
   }
 }

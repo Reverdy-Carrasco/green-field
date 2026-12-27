@@ -139,7 +139,8 @@
 //       firmware's object's own `process` for every other
 //   after the effect (the audio thread, op1f_effects_after, from the stages unit): an effect that keeps its tails, for
 //       a place that rides it switched off
-//   a pick (the key thread: W2 for a sound, W3 for the master): a ride begun or ended, then the firmware's own pick
+//   a pick (the key thread: W2 for a sound, W3 for the master): a ride begun or ended, then the firmware's own pick,
+//       and a sound's start values (base 78)
 //   the firmware's switch of the effect (W5, W6, W7, W8): the files never say that a riding place's effect is on
 //   the knob names of the LFO pages (W4): the pack's names of its values for a place that rides; for an engine's
 //       values, what a unit of a later level offers (op1f_engines_names, weak)
@@ -177,6 +178,8 @@
 #include "build_r6d_base.h"                            // R6d: base 28's shared names, level 9's and level 10's
 #include "build_b70_lost.h"                            // Base 76: a pack's effect switched off, named in the red box
 #include "build_b76_guard.h"                           // Base 76: the guard of the unit's whole sound, a part in each Budget
+#include "build_b82_label.h"                           // Base 82: a label in the unit's lists
+#include "build_b85_back.h"                            // Base 85: a part switched off, brought back from PERFS (op1f_effects_back)
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -285,6 +288,9 @@ extern "C" int op1f_lfos_layer_end(const Op1fCard* card, unsigned ask, unsigned 
 extern "C" int op1f_lfos_layer_page(const Op1fCard* card, unsigned ask, unsigned which) OP1F_NAMED("op1f_lfos_layer_page") __attribute__((weak));
 extern "C" void op1f_lfos_frame() OP1F_NAMED("op1f_lfos_frame") __attribute__((weak));
 extern "C" unsigned op1f_lfos_riding(const Op1fCard* card, unsigned ask) OP1F_NAMED("op1f_lfos_riding") __attribute__((weak));   // bit n for place n
+// Base 78: the drum unit's (module/build_r21_drum.cpp): the drum slots that ride a card's drum engine, a bit a slot (0
+// for an ask that is not one). Weak: away, op1f_riding answers 0 for such an ask, as before base 78.
+extern "C" unsigned op1f_drum_riding(unsigned card_slot, unsigned ask) OP1F_NAMED("op1f_drum_riding") __attribute__((weak));
 // A unit of a later level may offer the names of an engine's values at a synth slot (a C text, or 0). Weak: the loader
 // sets it to 0 while no unit offers it, and the firmware's own function answers then.
 extern "C" const char* op1f_engines_names(unsigned slot, int index) OP1F_NAMED("op1f_engines_names") __attribute__((weak));
@@ -401,6 +407,11 @@ static Effect effects[EFFECTS];
 struct More { const Op1fParam* values; u32 count; };
 static More mores[EFFECTS];
 static Op1fRackEntry entries[EFFECTS];
+// Base 82: an effect's label, by its number: the text its row shows (in its pack's table), 0 for its name; and why one it
+// carries does not show (OP1F_B82_...). Beside the records, as the more values are.
+static const char* labels[EFFECTS];
+static u8 label_why[EFFECTS];
+static_assert((u32)OP1F_B82_AT_EFFECT == (u32)OP1F_EFFECT_LABEL_AT, "the label's place as the header for packs has it");
 
 // What the check found, said at the first frame.
 enum { WHY_ORDER = 1, WHY_NAME = 2, WHY_TAKEN = 3, WHY_RIDES = 4, WHY_COST = 5, WHY_FULL = 6 };
@@ -511,14 +522,57 @@ static u32 rack_asked[CARDS][RACK_PLACES];
 // thread's.
 static volatile u32 rack_tried[CARDS][RACK_PLACES];
 enum { RACK_PAUSE = 2 };
+// Base 81: a host's places 8 to 31 (RACK_PLACES_MOST, op1f_rack_places), from a pool of RACK_MORE_TABLES tables of the
+// same three words (24 places each): a card is given one the first time op1f_rack_ready asks for a place past 7, and
+// keeps it until the unit starts again; once the pool is spent, a card has places 0 to 7 alone. rack_more[slot], the
+// card's table + 1 (0 for none), goes from 0 to its number once, on the display thread, after the table is clear, and
+// is never cleared: the audio thread reads it as it reads the places. Every read and write of a place's three words
+// goes through rack_cur_at, rack_asked_at and rack_tried_at (0 for a place past 7 of a card with no table).
+enum { RACK_PLACES_MOST = 32, RACK_MORE = RACK_PLACES_MOST - RACK_PLACES, RACK_MORE_TABLES = 4 };
+static_assert((u32)RACK_PLACES == 8u && (u32)CARDS % 32u == 0 && (u32)CARDS <= 255u, "places 0 to 7 in the card's own table, a bit a card");
+static volatile u8 rack_more_current[RACK_MORE_TABLES][RACK_MORE];
+static u32 rack_more_asked[RACK_MORE_TABLES][RACK_MORE];
+static volatile u32 rack_more_tried[RACK_MORE_TABLES][RACK_MORE];
+static volatile u8 rack_more[CARDS];                   // the card's table + 1, 0 for none
+static u32 rack_more_given;                            // the tables given
+static u32 rack_more_said[(u32)CARDS >> 5];            // a bit a card: its line of no table said
+
+static volatile u8* rack_cur_at(u32 slot, u32 which) {
+    if (which < (u32)RACK_PLACES) return &rack_current[slot][which];
+    u32 t = rack_more[slot];
+    return t != 0 ? &rack_more_current[t - 1u][which - (u32)RACK_PLACES] : (volatile u8*)0;
+}
+
+static u32* rack_asked_at(u32 slot, u32 which) {
+    if (which < (u32)RACK_PLACES) return &rack_asked[slot][which];
+    u32 t = rack_more[slot];
+    return t != 0 ? &rack_more_asked[t - 1u][which - (u32)RACK_PLACES] : (u32*)0;
+}
+
+static volatile u32* rack_tried_at(u32 slot, u32 which) {
+    if (which < (u32)RACK_PLACES) return &rack_tried[slot][which];
+    u32 t = rack_more[slot];
+    return t != 0 ? &rack_more_tried[t - 1u][which - (u32)RACK_PLACES] : (volatile u32*)0;
+}
+
+// The record + 1 the place runs, 0 for none (also for a place past 7 of a card with no table). Any thread.
+static u32 rack_cur(u32 slot, u32 which) {
+    volatile u8* at = rack_cur_at(slot, which);
+    return at != 0 ? (u32)*at : 0u;
+}
 
 // What other threads tell the display thread: a bit a place, set and taken under a mask.
 static volatile u32 picked;                            // a ride begun by a pick
 static volatile u32 ended;                             // a ride ended by a pick
 static volatile u32 told;                              // the values unit told a load, a start, a drop
 static volatile u32 told_load;                         // R6d: the loads among them, whose apply may come after the tell
-static volatile u32 back;                              // R11: a pick of a layer's row, or of the row ridden: the switch put back at the frame
+static volatile u32 back;                              // R11: a pick of a layer's row, or of the row ridden: the on byte put back at the frame
 static u32 back_on[PLACES];                            // R11: that switch
+// Base 85 (module/build_b85_back.h): 1 where the base put a place's on byte to off at the off line of its effect, the
+// unit's own way (put_down_at), so that switching the effect on again by its key gives it another go (frame_work) and
+// PERFS puts the byte back (op1f_effects_back). The display thread sets it and clears it; a pick's re-arm clears it
+// too, inside the pick's mask (place_rearm). A byte a place: no write of one place touches another's.
+static volatile u8 put_down[PLACES];
 // Base 65 (the display thread's): the places whose member was read since the more unit was last told (read_member: a
 // load, the start), and the table each place's ride was last told to it with (more_rides).
 static u32 more_read;
@@ -626,6 +680,11 @@ static const Effect* riding(u32 place) {
     if (r == 0 || r > n) return 0;
     return &effects[r - 1u];
 }
+
+// Base 88: for the measuring unit (module/build_b75_usage.cpp): the number of the pack's effect a place rides (0 to 7 the synth's sounds, 8 to 15 the drum's, 16 the
+// master), 0 for none. Any thread: one word read.
+extern "C" u32 op1f_effects_ride_of(u32 place) OP1F_NAMED("op1f_effects_ride_of");
+extern "C" u32 op1f_effects_ride_of(u32 place) { return place < (u32)PLACES ? places[place].ride : 0u; }
 
 // R11: an effect that is a layer.
 static inline int is_layer(const Effect* e) {
@@ -795,6 +854,13 @@ static u32 more_nest;
 static u32 usage_running;
 // Base 76: with it, the Budget of that call, 0 for none: the guard's part a run inside it is taken off (op1f_guard_sub).
 static Budget* guard_running;
+// Base 85: the cycles of the runs inside a pack (op1f_rack_run) made while no effect's `process` ran, added up since the
+// stages unit last put it to 0: the runs from a pack's sound stage (fx train's train at the master's input runs a pack's
+// effect on a wagon so). The stages unit puts it to 0 before each stage's call and takes it off that call's cycles
+// (module/build_r5_stages.cpp), so that the guard and PERFS count a hosted effect once, to its own pack, and the guard
+// switches off the wagon that grew rather than the whole stage around it. The sound's thread only.
+extern "C" volatile u32 op1f_rack_inner OP1F_NAMED("op1f_rack_inner");
+volatile u32 op1f_rack_inner;
 // Base 75: the cycles of the call, so that a run inside a pack (op1f_rack_run) takes them off the pack that ran it.
 static u32 run(Effect* e, u32 place, int* left, int* right, const int* values, u32 on, u32 fresh, void* state, Budget* b, u32 more, u32 tick) {
     u32 mono = (e->flags & (u32)OP1F_EFFECT_MONO) != 0;
@@ -1150,7 +1216,8 @@ extern "C" void* op1f_fx_make(unsigned type, unsigned index) {
 // place dry while `off` is set; op1f_rack_run answers OP1F_NOT_HERE before it), and account() and guard_off(), its only
 // writers there, set `off` last, so nothing counts under the reset. Base 76: the guard's part re-armed too (`tripped`
 // cleared, its measures begun anew) before `off` is; the red box is told at the next frame (lost_backs: `off_said`
-// cleared here is the mark).
+// cleared here is the mark). Base 85: also on the display thread while `off` is set (place_back, rack_back: a part the
+// guard marked is switched off first, guard_seen), as op1f_rack_ready re-arms a run.
 static EFFECTS_APART void budget_rearm(Budget* b) {                             // apart: inlined, the compiler walked its stores with an index register in layer_pick and op1f_rack_ready
     b->off_cycles = b->off_from = b->off_guard = 0;
     b->off_said = 0;
@@ -1167,6 +1234,7 @@ static EFFECTS_APART void budget_rearm(Budget* b) {                             
 static EFFECTS_APART void place_rearm(u32 place) {                             // apart: inlined, it left layer_pick short of registers
     Budget* b = &places[place].budget;
     if (b->off || b->guard.tripped != 0) budget_rearm(b);
+    put_down[place] = 0;                                                            // Base 85: the on byte is the pick's now
 }
 
 static void clear_entry(u32 pair) {
@@ -1191,9 +1259,10 @@ static void snap_take(u32 place) {
 
 // R11: a pick of a pack's row at `place` (the key thread; W2 with the record, W3 with the controller): 1 when it is
 // done here, 0 when the pick goes on as before. A layer's row: the place rides it (the mark first), then the firmware's
-// pick of the row of the type the place held as its list opened, and that list's eight words put back; its switch at
-// the next frame. The row the place rode as its list opened and rides still, the type word still the one of the
-// opening (the list's own pick of the row it opened on): nothing picked again, the switch put back at the next frame;
+// pick of the row of the type the place held as its list opened, and that list's eight words put back, with the file's
+// switch (base 78: here, on the key thread); its on byte at the next frame. The row the place rode as its list opened
+// and rides still, the type word still the one of the opening (the list's own pick of the row it opened on): nothing
+// picked again, the file's switch put back here (base 78) and the on byte at the next frame;
 // a row whose ride began after the opening is picked again as any pick (the review's S3). No stand-in pair is written
 // for a layer: its page is the cards unit's to place, while stand() says so. The switch's put-back is asked only once
 // the firmware's pick has returned: the key thread may wait inside it (the unit, 2026-11-24: the display thread's frame
@@ -1221,14 +1290,21 @@ static int layer_pick(u32 place, u32 id, u32 record, void* controller) {
         back |= bit;
     }
     MASK_ON(mask);
-    if (same) return 1;
+    if (same) {
+        if (place < (u32)MASTER) STOCK_SET_ACTIVE(record, s->on);                   // base 78: the file's switch here, on the key thread (issue 314)
+        return 1;
+    }
     u32 stock = s->type < (u32)STOCK_COUNT ? stock_ids[s->type] : 0u;
     if (stock != 0 && controller != 0) STOCK_MASTER_PICK(controller, stock - 1u);
     else if (stock != 0) ROOM_PICK(record, stock - 1u);
     u32 at = place_words(place);
     for (u32 i = 0; i < 8u; ++i) WR32(at + 4u * i, s->words[i]);
-    if (place < (u32)MASTER) STOCK_SET_PARAMS(record, s->words);
-    else set_place_on(place, s->on);                                                // the master's pick switched it on before it returned
+    if (place < (u32)MASTER) {
+        STOCK_SET_PARAMS(record, s->words);
+        STOCK_SET_ACTIVE(record, s->on);                                            // base 78: the file's switch here, on the key thread (issue 314)
+    } else {
+        set_place_on(place, s->on);                                                 // the master's pick switched it on before it returned
+    }
     MASK_OFF(mask);
     back_on[place] = s->on;                                                         // a frame that ran inside the pick put back nothing
     back |= bit;
@@ -1274,6 +1350,19 @@ extern "C" unsigned op1f_fx_master_start(unsigned database, const char* key, con
     return found;
 }
 
+// Base 78 (open-field issue 314): a pack's effect picked in a sound's list gets its start values at once, on the key
+// thread, after the firmware's pick has returned. The rule at this boundary: while the owner turns a list, the setters
+// of a sound's document (STOCK_SET_PARAMS, STOCK_SET_ACTIVE; each asks the slot's save) are called on the key thread,
+// in the pick, as the firmware's own rows are. Called from the display thread at the next frame (until base 77), they
+// stopped the unit ("json_value.cpp:464 false" on its screen; on an emulated unit after 100 to 3,700 turns back and
+// forth between a pack's row and the next).
+static void set_words(u32 place, const u32* four, u32 mask);
+static EFFECTS_APART void pick_start(u32 place, const Effect* e) {
+    u32 four[4] = {0, 0, 0, 0};
+    for (u32 i = 0; i < e->count; ++i) four[i] = word_of(e, i, e->start[i]);
+    set_words(place, four, (1u << e->count) - 1u);
+}
+
 // The instruments' pick, from its entry (module/build_r5_effects.s) once an effect is registered: R0 the slot's
 // record, R1 the id the owner picked. The key thread.
 extern "C" void op1f_fx_pick_do(unsigned record, unsigned id) OP1F_NAMED("op1f_fx_pick_do");
@@ -1298,6 +1387,7 @@ extern "C" void op1f_fx_pick_do(unsigned record, unsigned id) {
         MASK_ON(mask);
         ROOM_PICK(record, e->ridden_id);
         STOCK_SET_ACTIVE(record, 0);                                                // the file says the unit's effect is off
+        if (places[place].ride == id - (u32)ID_FIRST + 1u) pick_start(place, e);    // base 78: its start values here, on the key thread (issue 314)
         return;
     }
     if (places[place].ride != 0) {
@@ -1609,6 +1699,29 @@ static const void* row_named(const void* list, const char* name) {
     return 0;
 }
 
+// Base 82: whether a label is a text of the unit's own rows: a row of the list as the first read holds it (the unit's
+// own, before the packs' rows), or one of the unit's own effects.
+static int label_theirs(const void* list, const char* label) {
+    return row_named(list, label) != 0 || stock_number(label) >= 0;
+}
+
+// Base 82: a row's number in the lists (its `id`), or -1 for a row with none. The base knows its own rows by it: their
+// text is a label where one shows.
+static int row_number(const void* row) {
+    if (kind(row) != (u32)KIND_OBJECT) return -1;
+    const void* id = STOCK_JSON_MEMBER(row, KEY_ID);
+    if (id == 0 || (kind(id) != (u32)KIND_INT && kind(id) != (u32)KIND_UINT)) return -1;
+    return STOCK_JSON_INT(id);
+}
+
+// Base 82: whether `list` holds the row of number `id`.
+static int row_there(const void* list, u32 id) {
+    u32 count = STOCK_JSON_SIZE(list);
+    for (u32 i = 0; i < count; ++i)
+        if (row_number(STOCK_JSON_ELEMENT(list, i)) == (int)id) return 1;
+    return 0;
+}
+
 // The candidates registered in order, each with its id and its ridden row's id; those whose ridden row the catalog
 // does not hold are left aside.
 static void enrol(const void* list) {
@@ -1660,8 +1773,12 @@ static void enrol(const void* list) {
         entry->pack = op1f_cards_2.slots[e->slot].card->name;
         entry->effect = t;
         entry->rides = e->type;
+        u32 why = 0;                                                                // base 82: its label, behind base 65's tail
+        labels[n] = op1f_b82_label_in(t, held->card->asks[e->ask].bytes, (u32)OP1F_B82_AT_EFFECT, 1, &why);
+        label_why[n] = (u8)why;
         ++n;
     }
+    op1f_b82_hold(labels, label_why, n, effects[0].name, (u32)sizeof(Effect), list, label_theirs);   // base 82: before any row is added
     BARRIER();                                                                      // every record whole before the word that counts them
     op1f_effects_registered = n;
 }
@@ -1680,7 +1797,7 @@ static void keep_stock_ids(const void* list) {
 static void add_row(void* list, u32 n, const void* ridden) {
     u32 row[3], value[3];
     STOCK_JSON_MAKE(row, KIND_OBJECT);
-    STOCK_JSON_TEXT(value, effects[n].name);
+    STOCK_JSON_TEXT(value, labels[n] ? labels[n] : effects[n].name);             // base 82: its label where one shows
     STOCK_JSON_ASSIGN(STOCK_JSON_PLACE(row, KEY_TYPE), value);
     STOCK_JSON_DESTROY(value);
     STOCK_JSON_NUMBER(value, (int)((u32)ID_FIRST + n));
@@ -1707,7 +1824,7 @@ extern "C" void op1f_effects_catalog_read(void* document) {
     if (kind(list) != (u32)KIND_ARRAY) return;
     keep_stock_ids(list);                                                           // R11
     for (u32 i = 0; i < n; ++i) {
-        if (row_named(list, effects[i].name)) continue;
+        if (row_there(list, (u32)ID_FIRST + i)) continue;                           // base 82: by its number, not its text
         const void* ridden = row_named(list, is_layer(&effects[i]) ? STOCK_NAMES[0] : effects[i].rides);   // R11: a layer's defaults, delay's
         if (ridden == 0) continue;
         add_row(STOCK_JSON_PLACE(document, KEY_LIST), i, ridden);
@@ -1715,14 +1832,12 @@ extern "C" void op1f_effects_catalog_read(void* document) {
     }
 }
 
+// Base 82: a row the base added is known by its number, ids 15 to 15 + the count - 1, whatever its text (a label).
 extern "C" int op1f_effects_row_is(const void* row) {
     u32 n = op1f_effects_registered;
-    if (n == 0 || kind(row) != (u32)KIND_OBJECT) return 0;
-    const char* text = text_of(STOCK_JSON_MEMBER(row, KEY_TYPE));
-    if (text == 0) return 0;
-    for (u32 i = 0; i < n; ++i)
-        if (same_text(text, effects[i].name, NAME)) return 1;
-    return 0;
+    if (n == 0) return 0;
+    int id = row_number(row);
+    return id >= (int)ID_FIRST && (u32)id - (u32)ID_FIRST < n ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- the base's member, op1f_effect
@@ -1829,8 +1944,8 @@ static const char* stock_name(u32 type) {
     return type < (u32)STOCK_COUNT ? STOCK_NAMES[type] : "another effect";
 }
 
-// The place's knob words as the frame sets them: the place's own word, and for a sound the record's document through
-// the firmware's setter, as a knob would write them.
+// The place's knob words as a pick or the frame sets them: the place's own word, and for a sound the record's
+// document through the firmware's setter, as a knob would write them.
 static void set_words(u32 place, const u32* four, u32 mask) {
     u32 words = place_words(place);
     u32 eight[8];
@@ -1892,6 +2007,7 @@ static void end_ride(u32 place, u32 load) {
     places[place].ride = 0;
     picked &= ~(1u << place);
     back &= ~(1u << place);
+    put_down[place] = 0;                                                            // Base 85 (the review): the switch is no longer the base's
     MASK_ON(mask);
     if (layer) {
         write_member(place);
@@ -1920,6 +2036,7 @@ static EFFECTS_APART void plain_ride_yields(u32 place, u32 load) {
     places[place].ride = 0;
     picked &= ~(1u << place);
     back &= ~(1u << place);
+    put_down[place] = 0;                                                            // Base 85 (the review): the switch is no longer the base's
     MASK_ON(mask);
     if (place >= (u32)MASTER) return;                                               // the master's switch is the base's at its save (W8)
     if (load) {
@@ -1935,6 +2052,7 @@ static EFFECTS_APART void plain_ride_yields(u32 place, u32 load) {
 // at the first frame and once at each tell of the values unit, never in a loop: OP1F_NO_FILE (none, or the values unit
 // not at its first frame yet: its OP1F_KEPT_START tell brings it) and OP1F_BAD_NAME are read as no member.
 static void read_member(u32 place, u32 load) {
+    put_down[place] = 0;                                                            // Base 85 (the review): a start or a load: the switch is the sound's
     more_read |= 1u << place;                                                       // base 65: told as OP1F_MORE_LOADED at the frame's end
     char text[MEMBER_ROOM];
     int got = op1f_keeps_base_get(keep_where(place), keep_which(place), text, (u32)MEMBER_ROOM);
@@ -2072,9 +2190,17 @@ static void first_frame() {
     // Base 49: the first SAID_ONE_BY_ONE effects one line each, the others in one line, so that many effects do not
     // crowd the start's first lines out of the log's file.
     for (u32 k = 0; k < n && k < (u32)SAID_ONE_BY_ONE; ++k)
-        op1f_log(3, LOG_FILE, 1, "effect: '%s' of '%s' stands on %s, entry %u of the lists, %u cycles a block declared", effects[k].name,
+        op1f_log(3, LOG_FILE, 1, "effect: '%s' of '%s' stands on %s, entry %u of the lists, %u cycles a block declared%s%s%s", effects[k].name,
                  op1f_cards_2.slots[effects[k].slot].card->name, is_layer(&effects[k]) ? "the unit's own effect, a layer" : effects[k].rides, (u32)ID_FIRST + k,
-                 effects[k].cycles);
+                 effects[k].cycles, labels[k] ? ", shown as '" : "", labels[k] ? labels[k] : "", labels[k] ? "'" : "");   // base 82: its label
+    for (u32 k = 0; k < n; ++k) {                                                   // base 82: a label that does not show, each
+        if (label_why[k] == (u8)OP1F_B82_TAKEN)
+            op1f_log(2, LOG_FILE, 40, "effect: the label '%s' of '%s' of '%s' is left aside: another row of the lists shows it or is named so; its row shows its name",
+                     (const char*)effects[k].table + (u32)OP1F_B82_AT_EFFECT, effects[k].name, op1f_cards_2.slots[effects[k].slot].card->name);
+        else if (label_why[k] == (u8)OP1F_B82_NOT_IN_ORDER)
+            op1f_log(2, LOG_FILE, 40, "effect: the label of '%s' of '%s' is left aside: it is not 1 to 15 characters of a-z, 0-9, ' ', '-' and '_'; its row shows its name",
+                     effects[k].name, op1f_cards_2.slots[effects[k].slot].card->name);
+    }
     if (n > (u32)SAID_ONE_BY_ONE)
         op1f_log(3, LOG_FILE, 1, "effect: %u more in the unit's lists of effects, ids %u to %u, from '%s' to '%s'", n - (u32)SAID_ONE_BY_ONE,
                  (u32)ID_FIRST + (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + n - 1u, effects[SAID_ONE_BY_ONE].name, effects[n - 1u].name);
@@ -2139,15 +2265,16 @@ static void call_reset(const Effect* e, u32 place, void* state) {
 
 // R16: until when, by where: a place of the unit's (re-armed by a pick there, place_rearm), a run inside a pack (re-armed
 // by the pack's new pick at its place after another, op1f_rack_ready). Base 76: the widest line, a run's line 11 (the
-// guard's) with its numbers at their widest, is 221 characters: 257 with the logger's prefix of 36.
-static const char UNTIL_PLACE[] = "an effect is picked there again";
-static const char UNTIL_RUN[] = "it is picked there again";
+// guard's) with its numbers at their widest, is 222 characters: 258 with the logger's prefix of 36 (base 81: a place
+// of two digits).
+static const char UNTIL_PLACE[] = "it is switched on again";             // Base 85: by its key, a pick there or PERFS
+static const char UNTIL_RUN[] = "it is given another go";               // Base 85: by its host (op1f_rack_again, a new pick) or PERFS
 
 // Line 10, one call over the limit, as before; Base 76: line 11, the guard's (in place of the rule of calls over twice
 // the declared cost), and after either the red box told which pack lost a part (op1f_lost_add: OP1F_LOST_SLOW_PICK for
-// one call, the part being back at a pick), kept for lost_backs.
-static void say_off(const Effect* e, const char* where, const char* until, Budget* b) {
-    if (!b->off || b->off_said) return;
+// one call, the part being back at a pick), kept for lost_backs. Base 85: answers 1 when it said the line now.
+static int say_off(const Effect* e, const char* where, const char* until, Budget* b, u32 host) {
+    if (!b->off || b->off_said) return 0;
     b->off_said = 1;
     u32 guard = b->off_guard;
     if (!guard)
@@ -2158,7 +2285,8 @@ static void say_off(const Effect* e, const char* where, const char* until, Budge
     u32 why = guard ? (u32)OP1F_LOST_BUDGET : (u32)OP1F_LOST_SLOW_PICK;
     b->lost = (u8)why;
     b->lost_slot = (u8)e->slot;
-    op1f_lost_add(e->slot, op1f_cards_2.slots[e->slot].card->name, why);           // Base 76: the red box names the pack
+    op1f_lost_add(e->slot, op1f_cards_2.slots[e->slot].card->name, why, host);     // Base 76: the red box names the pack
+    return 1;
 }
 
 // Base 76: a part whose off line named its pack in the red box and that has had another go since (a re-arm clears
@@ -2274,6 +2402,11 @@ static void rack_look() {
             u32 r = rack_current[c][w];
             if (r != 0 && r <= rack_count) now[r - 1u] = 1;
         }
+    for (u32 t = 0; t < (u32)RACK_MORE_TABLES; ++t)                                 // base 81: and the places past 7
+        for (u32 w = 0; w < (u32)RACK_MORE; ++w) {
+            u32 r = rack_more_current[t][w];
+            if (r != 0 && r <= rack_count) now[r - 1u] = 1;
+        }
     for (u32 i = 0; i < rack_count; ++i) {
         if (now[i]) rack_was[i] = 2;
         else if (rack_was[i]) --rack_was[i];
@@ -2284,6 +2417,9 @@ static int rack_idle(u32 i) {
     for (u32 c = 0; c < (u32)CARDS; ++c)
         for (u32 w = 0; w < (u32)RACK_PLACES; ++w)
             if (rack_current[c][w] == i + 1u) return 0;
+    for (u32 t = 0; t < (u32)RACK_MORE_TABLES; ++t)                                 // base 81: and the places past 7
+        for (u32 w = 0; w < (u32)RACK_MORE; ++w)
+            if (rack_more_current[t][w] == i + 1u) return 0;
     const Rack* k = &racks[i];
     return rack_was[i] == 0 && k->in.status != (u32)CLEARING && k->in.status != (u32)WIPING;
 }
@@ -2366,7 +2502,7 @@ static u32 rack_wipe(u32 i, u32 room) {
 // place + 1 (0 for none) and the kept text of the wagon's effect, `effect` that effect's number + 1, 0 while the text
 // waits for the place's next ready; `told`, `changed` owed to the effect's pack; `wrote`, the pack wrote it since the
 // host's last op1f_rack_kept. The display thread's, but for `place` copied into rack_lent.
-enum { LENDS = RACKS, KEPT_MOST = OP1F_HOSTED_KEPT_MOST, MEMBERS_MOST = 32, KEEPS_BYTES = 324, DEPTH_MOST = 4 };
+enum { LENDS = RACKS + RACK_MORE_TABLES * RACK_MORE, KEPT_MOST = OP1F_HOSTED_KEPT_MOST, MEMBERS_MOST = 32, KEEPS_BYTES = 324, DEPTH_MOST = 4 };
 struct Lend { u16 host; u8 which, place, effect, told, wrote, length; char text[KEPT_MOST]; };   // 8 bytes and the text
 static_assert(sizeof(Lend) == ((8u + (u32)KEPT_MOST + alignof(Lend) - 1u) & ~(u32)(alignof(Lend) - 1u)) && sizeof(Op1fKeeps) == KEEPS_BYTES,
               "a lend's 8 bytes and its text, rounded to its alignment, and level 7's table");
@@ -2432,7 +2568,7 @@ static int page_may(u32 i) {
 
 // Is record i the one its host's place runs now?
 static int rack_live(u32 i) {
-    return i < rack_count && rack_current[racks[i].slot][racks[i].which] == i + 1u;
+    return i < rack_count && rack_cur(racks[i].slot, racks[i].which) == i + 1u;
 }
 
 // Does the page stand: asked at this frame or the one before, its record current, ready and its page allowed
@@ -2514,7 +2650,7 @@ static EFFECTS_APART void lends_tell() {
     for (u32 i = 0; i < (u32)LENDS; ++i) {
         Lend* d = &lends[i];
         if (d->host == 0 || !d->told || d->effect == 0) continue;
-        u32 r = rack_current[d->host - 1u][d->which];
+        u32 r = rack_cur(d->host - 1u, d->which);
         if (r == 0 || r > rack_count || racks[r - 1u].effect + 1u != d->effect) continue;
         d->told = 0;
         const Effect* e = &effects[d->effect - 1u];
@@ -2650,6 +2786,104 @@ static EFFECTS_APART void instances_leave() {
         }
 }
 
+// ---------------------------------------------------------------- Base 85: a part switched off, brought back (module/build_b85_back.h)
+
+// Until base 84 an effect switched off at a place came back only at a pick in its list, and a run inside a pack only at
+// a new pick at its place or a pause in its place's asks. From base 85 the base switches a place's effect off the
+// unit's own way too: at its off line its on byte goes to 0 (put_down_at; the on byte alone, set_place_on, as R11's
+// put-back sets it: never the file's switch from the frame, which stopped the unit at base 78, issue 314), and the
+// base's member follows it at the next frame as it follows the owner's switch. Then:
+//   - by its key: a place whose effect is off, its line said, and whose on byte reads 1 (the owner switched it on
+//     again, or a sound was loaded there with it on) is given another go at the frame (frame_work, place_back);
+//   - by PERFS: op1f_effects_back gives every part of a pack another go, the on byte put back where the base put it
+//     down;
+//   - by its host: a pack that runs another pack's effect at a place of its own reads op1f_rack_off and calls
+//     op1f_rack_again (the effect's pick after another, or a pause in its asks, still do it too).
+// Each re-arm is budget_rearm's, here while `off` is set, and the red box is told at the next frame (lost_backs); one
+// line says the part is back (say_back). All on the display thread.
+static const char BACK_KEY[] = "it was switched on again";
+static const char BACK_PERFS[] = "brought back from PERFS";
+static const char BACK_HOST[] = "its host brought it back";
+
+// The line (16): the widest, a run's with names of 15 and BACK_HOST, is 92 characters: 128 with the logger's prefix.
+static void say_back(const Effect* e, const char* where, const char* how) {
+    op1f_log(3, LOG_FILE, 16, "effect: '%s' at %s is back: %s", e->name, where, how);
+}
+
+// At the off line of a place's effect: its on byte to 0 where it reads 1 and the part is still off (a pick on the key
+// thread may have re-armed it since the line), marked as the base's.
+// Masked (the review): a pick on the key thread between the test and the write would re-arm the place and leave the
+// newly picked effect off, marked.
+static EFFECTS_APART void put_down_at(u32 p) {
+    u32 mask;
+    MASK_OFF(mask);
+    if (places[p].budget.off && place_on(p) != 0) {
+        put_down[p] = 1;
+        set_place_on(p, 0);
+    }
+    MASK_ON(mask);
+}
+
+// A place's part given another go, its line said when it rides an effect (`e`); `perfs` 1: the on byte put back to 1
+// first where the base put it down (by its key the owner has put it back himself). A part the guard marked that has
+// not gone off yet is switched off first. Answers 1 when it was off.
+static EFFECTS_APART u32 place_back(u32 p, const Effect* e, u32 perfs, const char* how) {
+    Budget* b = &places[p].budget;
+    u32 mask;
+    MASK_OFF(mask);                                                                 // the review: no pick between the test and the re-arm
+    guard_seen(b);
+    u32 off = b->off;
+    if (off) {
+        if (perfs && put_down[p] && place_on(p) == 0) set_place_on(p, 1);
+        put_down[p] = 0;
+        budget_rearm(b);
+    }
+    MASK_ON(mask);
+    if (!off) return 0;
+    if (e != 0) {
+        char words[12];
+        say_back(e, place_words_for_log(p, words), how);
+    }
+    return 1;
+}
+
+// Record i given another go, as a pause in its place's asks gives it (op1f_rack_ready): while its place runs it, its
+// `reset` told at its place and its next run `fresh`, all while `off` keeps the audio thread out; then the re-arm, and
+// its line. A part the guard marked that has not gone off yet is switched off first. Answers 1 when it was off.
+static EFFECTS_APART u32 rack_back(u32 i, const char* how) {
+    Rack* k = &racks[i];
+    guard_seen(&k->budget);
+    if (!k->budget.off) return 0;
+    const Effect* e = &effects[k->effect];
+    if (rack_live(i) && k->in.status == (u32)READY) {
+        u32 at = run_place(i);
+        if (e->table->reset) call_reset(e, at, k->in.state);
+        rack_at[i] = (u8)at;                                                        // the place its runs are told
+        k->fresh = 1;
+        BARRIER();                                                                  // then the go
+    }
+    budget_rearm(&k->budget);
+    say_back(e, k->whose, how);
+    return 1;
+}
+
+// PERFS's call (module/build_b85_back.h): every place whose part belongs to the pack in card slot `slot` (the effect
+// it rides, or the pack its off line named) and every run of that pack's effects, in any pack's rack. The display
+// thread.
+extern "C" unsigned op1f_effects_back(unsigned slot) {
+    u32 n = op1f_effects_registered, count = 0;
+    if (n == 0 || slot >= (u32)CARDS) return 0;
+    for (u32 p = 0; p < (u32)PLACES; ++p) {
+        const Effect* e = riding(p);
+        const Budget* b = &places[p].budget;
+        if (e != 0 && e->slot != slot) e = 0;                                       // a line only for this pack's effect
+        if (e != 0 || (b->lost != 0 && b->lost_slot == slot)) count += place_back(p, e, 1u, BACK_PERFS);
+    }
+    for (u32 i = 0; i < rack_count && i < (u32)RACKS; ++i)
+        if (racks[i].effect < n && effects[racks[i].effect].slot == slot) count += rack_back(i, BACK_PERFS);
+    return count;
+}
+
 static void frame_work() {
     if (!unit.first_done) {
         unit.first_done = 1;
@@ -2681,8 +2915,7 @@ static void frame_work() {
             write_member(p);
         }
         if ((put_back & bit) && places[p].ride != 0) {                              // R11: the switch of the list's opening put back
-            set_place_on(p, back_on[p]);
-            if (p < (u32)MASTER) STOCK_SET_ACTIVE(place_record(p), back_on[p]);
+            set_place_on(p, back_on[p]);                                            // base 78: the on byte alone; the file's switch was the pick's (issue 314)
             if (!rides_layer(p) && places[p].on != back_on[p]) {                    // the review's S3: the member follows
                 places[p].on = back_on[p];
                 places[p].member_dirty = 1;
@@ -2691,11 +2924,9 @@ static void frame_work() {
         if ((began & bit) && rides_layer(p)) {                                      // R11: a layer's pick: no values, the member
             say_ride(p, effects[places[p].ride - 1u].name, 0, 0);
             write_member(p);
-        } else if ((began & bit) && places[p].ride != 0) {                          // a pick: its start values, the on state the pick set
+        } else if ((began & bit) && places[p].ride != 0) {                          // a pick: the on state the pick set
             const Effect* e = &effects[places[p].ride - 1u];
-            u32 four[4] = {0, 0, 0, 0};
-            for (u32 i = 0; i < e->count; ++i) four[i] = word_of(e, i, e->start[i]);
-            set_words(p, four, (1u << e->count) - 1u);
+            if (p == (u32)MASTER) pick_start(p, e);                                 // the master's start values (no document); a sound's came with its pick (base 78)
             places[p].on = place_on(p);
             say_ride(p, e->name, 0, 0);
             write_member(p);
@@ -2741,8 +2972,10 @@ static void frame_work() {
         if (places[p].member_dirty) write_member(p);
         u32 index = p == (u32)MASTER ? 1u : 0u;
         make_ready(&instances[e->number][index], e, index ? "the master" : "the instrument");
+        const Budget* b = &places[p].budget;
+        if (on && b->off && b->off_said) place_back(p, e, 0u, BACK_KEY);           // Base 85: switched on again, by its key or a load
         char words[12];
-        say_off(e, place_words_for_log(p, words), UNTIL_PLACE, &places[p].budget);
+        if (say_off(e, place_words_for_log(p, words), UNTIL_PLACE, &places[p].budget, 0xffu)) put_down_at(p);   // Base 85: off the unit's own way
     }
     for (u32 p = 0; p < (u32)PLACES; ++p)                                           // a member refused with OP1F_NOT_NOW, of a place that rides no more
         if (places[p].member_dirty && riding(p) == 0) write_member(p);
@@ -2768,7 +3001,7 @@ static void frame_work() {
         Rack* k = &racks[i];
         if (k->in.status == (u32)WIPING) room = rack_wipe(i, room);                  // R16
         else if (k->in.status == (u32)CLEARING && make_ready(&k->in, &effects[k->effect], k->whose) == (u32)READY) rack_was[i] = 2;   // R16: held for its place
-        say_off(&effects[k->effect], k->whose, UNTIL_RUN, &k->budget);
+        say_off(&effects[k->effect], k->whose, UNTIL_RUN, &k->budget, k->slot);   // base 77: its rack's pack
     }
     heard_expire();                                                                 // R6d
     period();
@@ -3011,12 +3244,15 @@ extern "C" int op1f_param_set(const Op1fCard* card, unsigned ask, unsigned place
 static u32 ask_kind(int slot, u32 ask);
 
 // R11: an ask of kind OP1F_ASK_LFO handed to the LFO unit (no values: the value helpers answer OP1F_BAD_NAME for it, as
-// for a kind with no row).
+// for a kind with no row). Base 78: any other ask with no values to the drum unit, which answers for a drum engine.
 extern "C" unsigned op1f_riding(const Op1fCard* card, unsigned ask) {
     int slot = slot_of(card);
     if (slot < 0) return 0;
     const Valued* row = valued(slot, ask);
-    if (row == 0) return ask_kind(slot, ask) == (u32)OP1F_ASK_LFO && &op1f_lfos_riding != 0 ? op1f_lfos_riding(card, ask) : 0u;   // R11
+    if (row == 0) {
+        if (ask_kind(slot, ask) == (u32)OP1F_ASK_LFO) return &op1f_lfos_riding != 0 ? op1f_lfos_riding(card, ask) : 0u;   // R11
+        return &op1f_drum_riding != 0 ? op1f_drum_riding((u32)slot, ask) : 0u;                                          // base 78
+    }
     return row->riding(row, slot, ask);
 }
 
@@ -3036,6 +3272,11 @@ extern "C" const Op1fRackEntry* op1f_rack_list(const Op1fCard* card, unsigned* c
 static EFFECTS_APART void rack_name(char* whose, const Op1fCard* card, u32 which) {
     u32 at = 0;
     for (const char* c = "place "; *c; ++c) whose[at++] = *c;
+    if (which >= 10u) {                                                             // base 81: places to 31, no division
+        u32 tens = which >= 30u ? 3u : which >= 20u ? 2u : 1u;
+        whose[at++] = (char)('0' + tens);
+        which -= tens * 10u;
+    }
     whose[at++] = (char)('0' + which);
     for (const char* c = " of '"; *c; ++c) whose[at++] = *c;
     for (u32 c = 0; c < 15u && card->name[c]; ++c) whose[at++] = card->name[c];
@@ -3076,14 +3317,46 @@ static EFFECTS_APART u32 rack_record(const Op1fCard* card, u32 slot, u32 which, 
     return record;
 }
 
+// Base 81: the card's table of places past 7, given at its first ask past them, op1f_rack_ready's or op1f_rack_place's
+// (cleared, then named: the audio thread reads the name); 0 when the pool is spent, with a line once a card (`name` the
+// effect asked, 0 for op1f_rack_place's). The display thread.
+static EFFECTS_APART int rack_more_take(const Op1fCard* card, u32 slot, u32 which, const char* name) {
+    if (which < (u32)RACK_PLACES || rack_more[slot] != 0) return 1;
+    if (rack_more_given >= (u32)RACK_MORE_TABLES) {
+        u32 bit = 1u << (slot & 31u);
+        if ((rack_more_said[slot >> 5] & bit) == 0) {
+            rack_more_said[slot >> 5] |= bit;
+            char whose[48];
+            rack_name(whose, card, which);
+            static const char WHY[] = "the base keeps places past 7 for four packs; its places 0 to 7 run";
+            if (name) op1f_log(1, LOG_FILE, 9, "effect: '%s' has no room for %s: %s", name, whose, WHY);
+            else op1f_log(1, LOG_FILE, 9, "effect: no room for %s: %s", whose, WHY);
+        }
+        return 0;
+    }
+    u32 t = rack_more_given++;
+    for (u32 w = 0; w < (u32)RACK_MORE; ++w) {
+        rack_more_current[t][w] = 0;
+        rack_more_asked[t][w] = 0;
+        rack_more_tried[t][w] = 0;
+    }
+    BARRIER();                                                                      // the table clear before the name that hands it over
+    rack_more[slot] = (u8)(t + 1u);
+    return 1;
+}
+
 extern "C" int op1f_rack_ready(const Op1fCard* card, unsigned which, unsigned id) {
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
     if (!from_frame(slot)) return OP1F_NOT_NOW;
     u32 n = op1f_effects_registered;
-    if (which >= (u32)RACK_PLACES || id < (u32)ID_FIRST || id >= (u32)ID_FIRST + n) return OP1F_BAD_NAME;
+    if (which >= (u32)RACK_PLACES_MOST || id < (u32)ID_FIRST || id >= (u32)ID_FIRST + n) return OP1F_BAD_NAME;   // base 81: 32 places
     u32 effect = id - (u32)ID_FIRST;
     if (is_layer(&effects[effect])) return OP1F_BAD_NAME;                           // R11: a layer runs only over a place of the unit's
+    if (!rack_more_take(card, (u32)slot, which, effects[effect].name)) return OP1F_TOO_LARGE;   // base 81: no table for its places past 7
+    volatile u8* current = rack_cur_at((u32)slot, which);
+    u32* asked_at = rack_asked_at((u32)slot, which);
+    volatile u32* tried_at = rack_tried_at((u32)slot, which);
     u32 record = rack_record(card, (u32)slot, which, effect);
     if (record == 0) return OP1F_FAILED;
     Rack* k = &racks[record - 1u];
@@ -3093,11 +3366,11 @@ extern "C" int op1f_rack_ready(const Op1fCard* card, unsigned which, unsigned id
     u32 status = make_ready(&k->in, e, k->whose);
     if (status == (u32)CLEARING) return OP1F_NOT_NOW;
     if (status == (u32)REFUSED) return k->in.handle == OP1F_TOO_LARGE ? OP1F_TOO_LARGE : OP1F_FAILED;
-    u32 asked = rack_asked[slot][which], tried = rack_tried[slot][which];
-    rack_asked[slot][which] = unit.frames;
+    u32 asked = *asked_at, tried = *tried_at;
+    *asked_at = unit.frames;
     guard_seen(&k->budget);                                                         // Base 76: marked by the guard, not run since: off as if run
     if (k->budget.off) {                                                            // R16 (hasis): another go on a new pick
-        if (rack_current[slot][which] == record) {
+        if (*current == record) {
             if (unit.frames - asked <= (u32)RACK_PAUSE || unit.frames - tried <= (u32)RACK_PAUSE) return OP1F_NOT_HERE;
             u32 at = run_place(record - 1u);
             if (e->table->reset) call_reset(e, at, k->in.state);                    // asked again after a pause: `reset` (R22: its place)
@@ -3109,14 +3382,14 @@ extern "C" int op1f_rack_ready(const Op1fCard* card, unsigned which, unsigned id
         }
         budget_rearm(&k->budget);                                                   // picked again after another: the place names it
     }                                                                               // only once its `reset` has returned, below
-    if (rack_current[slot][which] != record) {                                      // the place held another effect, or none
+    if (*current != record) {                                                       // the place held another effect, or none
         rack_begun((u32)slot, which, record - 1u, e);                               // R22 (base 44)
         u32 at = run_place(record - 1u);
         if (e->table->reset) call_reset(e, at, k->in.state);                        // R22: the instance's place, or the lent one
         rack_at[record - 1u] = (u8)at;                                              // R22 (the review): the place its runs are told
         k->fresh = 1;
         BARRIER();
-        rack_current[slot][which] = (u8)record;
+        *current = (u8)record;
     }
     return 0;
 }
@@ -3124,11 +3397,13 @@ extern "C" int op1f_rack_ready(const Op1fCard* card, unsigned which, unsigned id
 extern "C" int op1f_rack_run(const Op1fCard* card, unsigned which, const Op1fRackRun* r) {
     int slot = slot_of(card);
     u32 n = op1f_effects_registered;
-    if (slot < 0 || r == 0 || r->bytes < (u32)RUN_BYTES || which >= (u32)RACK_PLACES || r->frames != (u32)FRAMES || r->left == 0 || r->right == 0 ||
+    if (slot < 0 || r == 0 || r->bytes < (u32)RUN_BYTES || which >= (u32)RACK_PLACES_MOST || r->frames != (u32)FRAMES || r->left == 0 || r->right == 0 ||
         r->values == 0 || r->form > (u32)OP1F_RACK_VALUES || r->id < (u32)ID_FIRST || r->id >= (u32)ID_FIRST + n)
         return OP1F_BAD_NAME;
-    rack_tried[slot][which] = unit.frames;                                         // R16: the place tried to run (rack_tried)
-    u32 record = rack_current[slot][which];
+    volatile u32* tried = rack_tried_at((u32)slot, which);                         // base 81: none at a place past 7 of a card with no table
+    if (tried == 0) return OP1F_NOT_HERE;
+    *tried = unit.frames;                                                          // R16: the place tried to run (rack_tried)
+    u32 record = rack_cur((u32)slot, which);
     if (record == 0 || record > rack_count) return OP1F_NOT_HERE;
     Rack* k = &racks[record - 1u];
     u32 at = rack_at[record - 1u];                                                  // R22 (the review): the place its last `reset` was told
@@ -3151,6 +3426,31 @@ extern "C" int op1f_rack_run(const Op1fCard* card, unsigned which, const Op1fRac
     if (usage_running == (u32)slot + 1u) USAGE_SUB((u32)slot, took);               // base 75: the effect's pack's, not the one whose effect ran it
     if (usage_running == (u32)slot + 1u && guard_running != 0)                      // Base 76: and off the guard's part of the effect that ran it,
         op1f_guard_sub(&guard_running->guard, took);                                // within the same block
+    if (usage_running == 0) op1f_rack_inner = op1f_rack_inner + took;               // Base 85: a run from a stage's call, which the stages unit takes off the stage
+    return 0;
+}
+
+// Base 85: is the effect prepared at the host's place `which` switched off by the base (or marked by the guard, to be
+// at its next run)? A few reads, nothing written: not an ask (rack_asked) nor a try (rack_tried), so the pause rule
+// counts it for nothing. Any thread.
+extern "C" int op1f_rack_off(const Op1fCard* card, unsigned which) {
+    int slot = slot_of(card);
+    if (slot < 0 || which >= (u32)RACK_PLACES_MOST) return OP1F_BAD_NAME;
+    u32 record = rack_cur((u32)slot, which);
+    if (record == 0 || record > rack_count) return 0;
+    const Budget* b = &racks[record - 1u].budget;
+    return b->off || b->guard.tripped != 0 ? 1 : 0;
+}
+
+// Base 85: the effect prepared at the host's place `which` given another go now (rack_back), from the host's frame
+// function: 0 when done or nothing was off.
+extern "C" int op1f_rack_again(const Op1fCard* card, unsigned which) {
+    int slot = slot_of(card);
+    if (slot < 0 || which >= (u32)RACK_PLACES_MOST) return OP1F_BAD_NAME;
+    if (!from_frame(slot)) return OP1F_NOT_NOW;
+    u32 record = rack_cur((u32)slot, which);
+    if (record == 0 || record > rack_count) return OP1F_NOT_HERE;
+    rack_back(record - 1u, BACK_HOST);
     return 0;
 }
 
@@ -3272,6 +3572,10 @@ const u32 op1f_layer_1 = 1;
 const u32 op1f_hosted_1 = 1;
 // Base 57: and the hosted page anywhere, op1f_rack_page_show.
 const u32 op1f_hosted_2 = 1;
+// Base 81: the most places of its own a pack may run effects at (places past 7 for the first four packs that ask).
+const u32 op1f_rack_places = RACK_PLACES_MOST;
+// Base 85: the mark of a base that carries out op1f_rack_off and op1f_rack_again.
+const u32 op1f_rack_back_1 = 1;
 
 // JSON texts of the kinds level 7 keeps, for the kept texts: whole numbers of 32 bits, true, false, null, texts, and
 // lists and objects of these, at most DEPTH_MOST deep. The end of the value at `at` (spaces before it passed), or 0.
@@ -3512,14 +3816,15 @@ extern "C" int op1f_rack_place(const Op1fCard* card, unsigned which, unsigned pl
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
     if (!from_frame(slot)) return OP1F_NOT_NOW;
-    if (which >= (u32)RACK_PLACES || (place != (u32)OP1F_PLACE_NONE && place >= (u32)PLACES)) return OP1F_BAD_NAME;
+    if (which >= (u32)RACK_PLACES_MOST || (place != (u32)OP1F_PLACE_NONE && place >= (u32)PLACES)) return OP1F_BAD_NAME;
+    if (!rack_more_take(card, (u32)slot, which, 0)) return OP1F_TOO_LARGE;          // base 81: a lend past 7 only with the card's table
     u32 n = kept ? length_most(kept, (u32)KEPT_MOST + 1u) : 0u;
     if (n > (u32)KEPT_MOST) return OP1F_TOO_LARGE;
     Member m[MEMBERS_MOST];
     if (members_of(kept, n, m) < 0) return OP1F_BAD_NAME;
     u32 lent = place == (u32)OP1F_PLACE_NONE ? 0u : place + 1u;
     Lend* d = lend_of((u32)slot, which);
-    u32 r = rack_current[slot][which];
+    u32 r = rack_cur((u32)slot, which);                                             // base 81: 0 past 7 with no table
     if (d == 0 && lent == 0 && n == 0) {                                            // nothing lent, nothing kept
         if (r != 0 && r <= rack_count) rack_lent[r - 1u] = 0;
         return 0;
@@ -3545,8 +3850,8 @@ extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, u
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
     if (!from_frame(slot)) return OP1F_NOT_NOW;
-    if (which >= (u32)RACK_PLACES) return OP1F_BAD_NAME;
-    u32 r = rack_current[slot][which];
+    if (which >= (u32)RACK_PLACES_MOST) return OP1F_BAD_NAME;
+    u32 r = rack_cur((u32)slot, which);                                             // base 81: 0 past 7 with no table
     if (r == 0 || r > rack_count || !effects[racks[r - 1u].effect].hosted) return OP1F_NOT_HERE;
     Lend* d = lend_of((u32)slot, which);
     if (d == 0 || !d->wrote || d->effect != racks[r - 1u].effect + 1u) return 0;
@@ -3570,8 +3875,8 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
     if (slot < 0) return OP1F_BAD_NAME;
     if (!from_frame(slot)) return OP1F_NOT_NOW;
     const Effect* l = layer_of(slot, ask);
-    if (l == 0 || which >= (u32)RACK_PLACES || words == 0) return OP1F_BAD_NAME;
-    u32 r = rack_current[slot][which], place = shown_place(RD32(CURRENT_MODE));
+    if (l == 0 || which >= (u32)RACK_PLACES_MOST || words == 0) return OP1F_BAD_NAME;
+    u32 r = rack_cur((u32)slot, which), place = shown_place(RD32(CURRENT_MODE));
     if (r == 0 || r > rack_count || racks[r - 1u].in.status != (u32)READY || place >= (u32)PLACES || riding(place) != l || !page_may(r - 1u)) {
         if (page.host == (u32)slot + 1u && page.which == which) page.host = 0;     // its page ends (the review: no page in the fallback without a lend that rides)
         return OP1F_NOT_HERE;
@@ -3613,8 +3918,8 @@ extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* wo
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
     if (!from_frame(slot)) return OP1F_NOT_NOW;
-    if (which >= (u32)RACK_PLACES || words == 0) return OP1F_BAD_NAME;
-    u32 r = rack_current[slot][which];
+    if (which >= (u32)RACK_PLACES_MOST || words == 0) return OP1F_BAD_NAME;
+    u32 r = rack_cur((u32)slot, which);                                             // base 81: 0 past 7 with no table
     u32 mine = page.show && page.host == (u32)slot + 1u && page.which == which ? 1u : 0u;
     if (r == 0 || r > rack_count || racks[r - 1u].in.status != (u32)READY || !effects[racks[r - 1u].effect].hosted) {
         if (mine) page.host = 0;                                                    // its page ends

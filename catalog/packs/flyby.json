@@ -1,0 +1,25 @@
+{
+  "id": "flyby",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Skim from stereo shimmer to roaring comb sweeps. Steer the flanger by hand or use autopilot, then hold Thrust for a sonic accent.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/flyby.pack",
+  "version": 5,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/flyby.png"
+  },
+  "manual": {
+    "path": "manuals/flyby/manual.md"
+  },
+  "changes": {
+    "path": "changes/flyby.json"
+  }
+}

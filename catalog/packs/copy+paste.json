@@ -1,0 +1,26 @@
+{
+  "id": "copy+paste",
+  "author": "JohnnosRepos",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "tools"
+  ],
+  "description": "Copy and paste on the tape: tape + lift copies a clip, tape + drop pastes 1 to 32 copies at the playhead, as one undo step.",
+  "repository": "https://github.com/JohnnosRepos/op1-field-packs",
+  "follow": "main",
+  "path": "copypaste/copy+paste.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "copypaste/picture.png"
+  },
+  "changes": {
+    "path": "copypaste/changes.json"
+  },
+  "manual": {
+    "path": "copypaste/manual.md"
+  }
+}

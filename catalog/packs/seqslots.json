@@ -1,0 +1,29 @@
+{
+  "id": "seqslots",
+  "author": "hasis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "seqslots: each synth slot remembers its own sequencer, built-in or from a pack, and it comes back when you switch slots.",
+  "repository": "https://github.com/hasis/field-packs-releases",
+  "path": "packs/seqslots.pack",
+  "follow": "beta",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "seqslots",
+      "place": "seqslots"
+    }
+  ],
+  "changes": {
+    "path": "packs/seqslots/changes.json"
+  },
+  "report": "https://github.com/hasis/field-packs-releases/issues",
+  "manual": {
+    "path": "packs/seqslots/MANUAL.md"
+  }
+}

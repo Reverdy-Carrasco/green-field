@@ -2,18 +2,24 @@
   "id": "orbit",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/orbit/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Three-voice stereo chorus with Sine, Triangle and Slip modulation shapes.",
+  "description": "Turn one voice into a shimmering ensemble or wide doubling with stereo orbit and an evolving sense of space.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/orbit.pack",
-  "version": 9,
+  "version": 31,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/orbit.png"
+  },
+  "changes": {
+    "path": "changes/orbit.json"
   }
 }

@@ -2,6 +2,9 @@
   "id": "skatter",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/skatter/manual.md"
+  },
   "categories": [
     "effects"
   ],
@@ -9,10 +12,13 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/skatter.pack",
-  "version": 11,
+  "version": 16,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "changes": {
+    "path": "changes/skatter.json"
+  },
   "picture": {
     "path": "thumbs/skatter.png"
   }

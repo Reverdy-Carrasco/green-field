@@ -1,0 +1,19 @@
+{
+  "id": "dice",
+  "author": "klaut",
+  "status": "listed",
+  "stage": "beta",
+  "categories": ["sequencing"],
+  "description": "A three-part sequencer based on Mutable Instruments' Marbles. Make melodies in Synth or play a beat on one kit in Drum.",
+  "repository": "https://github.com/klaut/dice",
+  "follow": "main",
+  "path": "dice.pack",
+  "version": 19,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [{"name": "dice", "place": "dice"}],
+  "picture": {"path": "pictures/dice.png"},
+  "changes": {"path": "changes.json"},
+  "manual": {"path": "manual.md"},
+  "report": "https://github.com/klaut/dice/issues"
+}

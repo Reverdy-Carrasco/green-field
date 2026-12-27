@@ -1,0 +1,22 @@
+{
+  "id": "bpm speed",
+  "author": "fanko89",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Grey on the tempo screen sets the tape to an exact BPM: whole numbers, or decimals after a click. Each tape keeps its own.",
+  "repository": "https://github.com/fanko89/open-field-bpm-speed",
+  "follow": "main",
+  "path": "bpm speed.pack",
+  "version": 3,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}

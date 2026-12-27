@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/vu_scope/picture.png"
+  },
+  "manual": {
+    "path": "packs/vu_scope/README.md"
   }
 }

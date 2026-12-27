@@ -1,0 +1,32 @@
+{
+  "id": "guitar chords",
+  "author": "kimoin",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Play guitar chords on 14 white keys. Pick six strings, strum up or down at two speeds and give each chord a pattern of up to 32 steps.",
+  "repository": "https://github.com/kimoin/field-packs",
+  "follow": "main",
+  "path": "guitar chords.pack",
+  "version": 13,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "guitar chords",
+      "place": "guitar chords"
+    }
+  ],
+  "picture": {
+    "path": "guitar chords/picture.png"
+  },
+  "changes": {
+    "path": "guitar chords/changes.json"
+  },
+  "manual": {
+    "path": "guitar chords/manual.md"
+  },
+  "report": "https://github.com/kimoin/field-packs/issues"
+}

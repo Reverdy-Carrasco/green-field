@@ -14,6 +14,9 @@
 // the box counts the parts). Wherever the text below says a wave is timed and held to its cost, it is timed for the guard and held to
 // these two rules.
 //
+// Base 85: a wave switched off is also given another go from PERFS (op1f_lfos_back, module/build_b85_back.h), re-armed
+// as a pick of its row re-arms it: "until its row is picked again" means until then or until that go.
+//
 // Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the more unit, module/build_b64_more.h). A wave
 // is handed an Op1fWaveBlockMore (216 bytes, OP1F_WAVE_MORE_BYTES), whatever its pack was built for: base 47's block as
 // before, then the more values of the place's effect and of its engine, as the more unit hands them for the block's
@@ -84,6 +87,8 @@
 #include "build_r6d_base.h"
 #include "build_b70_lost.h"                            // Base 76: a pack's wave switched off, named in the red box
 #include "build_b76_guard.h"                           // Base 76: the guard of the unit's whole sound, a part in each Budget
+#include "build_b82_label.h"                           // Base 82: a label in the unit's lists
+#include "build_b85_back.h"                            // Base 85: op1f_lfos_back, PERFS's call
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup, which this unit does not use
@@ -263,6 +268,10 @@ struct Layer {
     volatile u32 calls, sum, most, over;               // this period's: the audio thread writes, the display thread reads and clears masked
 };
 static Layer layers[LAYERS];
+// Base 82: a layer's label, by its number: the text its row shows (in its pack's table), 0 for its name; and why one it
+// carries does not show (OP1F_B82_...). Beside the records.
+static const char* labels[LAYERS];
+static u8 label_why[LAYERS];
 static volatile u32 layer_count;                       // the layers registered, written once at the catalog's first read
 
 struct Candidate { const Op1fKindHead* head; u32 slot, ask; };
@@ -489,6 +498,32 @@ static const void* source_row(const void* list) {
     return 0;
 }
 
+// Base 82: whether a label is a text of the unit's own rows: a row of the list as the first read holds it (the unit's
+// own, before the packs' rows), or one of the unit's own LFO kinds.
+static int label_theirs(const void* list, const char* label) {
+    if (row_named(list, label) != 0) return 1;
+    for (u32 k = 0; k < (u32)KINDS; ++k)
+        if (same_text(label, KIND_NAMES[k], NAME)) return 1;
+    return 0;
+}
+
+// Base 82: a row's number in the list (its `id`), or -1 for a row with none. The base knows its own rows by it: their
+// text is a label where one shows.
+static int row_number(const void* row) {
+    if (kind(row) != (u32)KIND_OBJECT) return -1;
+    const void* id = STOCK_JSON_MEMBER(row, KEY_ID);
+    if (id == 0 || (kind(id) != (u32)KIND_INT && kind(id) != (u32)KIND_UINT)) return -1;
+    return STOCK_JSON_INT(id);
+}
+
+// Base 82: whether `list` holds the row of number `id`.
+static int row_there(const void* list, u32 id) {
+    u32 count = STOCK_JSON_SIZE(list);
+    for (u32 i = 0; i < count; ++i)
+        if (row_number(STOCK_JSON_ELEMENT(list, i)) == (int)id) return 1;
+    return 0;
+}
+
 // The candidates registered in order, ids 16 and on, with the row ids of the unit's kinds; none when the list holds
 // none of the unit's kinds.
 static void enrol(const void* list) {
@@ -518,7 +553,11 @@ static void enrol(const void* list) {
             l->budget.guard.slot = l->slot;                                         // Base 76: the guard's part's pack, before any call
             ++waves;
         }
+        u32 why = 0;                                                                // base 82: its label, behind base 47's wave
+        labels[c] = op1f_b82_label_in(l->head, l->head->bytes, (u32)OP1F_B82_AT_LFO, 1, &why);
+        label_why[c] = (u8)why;
     }
+    op1f_b82_hold(labels, label_why, candidate_count, layers[0].name, (u32)sizeof(Layer), list, label_theirs);   // base 82: before any row is added
     op1f_lfos_waves = waves;                                                        // before the objects are made, and before the count
     BARRIER();                                                                      // every record whole before the word that counts them
     layer_count = candidate_count;
@@ -527,7 +566,7 @@ static void enrol(const void* list) {
 static void add_row(void* list, u32 n, const void* source) {
     u32 row[3], value[3];
     STOCK_JSON_MAKE(row, KIND_OBJECT);
-    STOCK_JSON_TEXT(value, layers[n].name);
+    STOCK_JSON_TEXT(value, labels[n] ? labels[n] : layers[n].name);              // base 82: its label where one shows
     STOCK_JSON_ASSIGN(STOCK_JSON_PLACE(row, KEY_TYPE), value);
     STOCK_JSON_DESTROY(value);
     STOCK_JSON_NUMBER(value, (int)((u32)ID_FIRST + n));
@@ -555,21 +594,19 @@ extern "C" void op1f_lfos_catalog_read(void* document) {
     const void* source = source_row(list);
     if (source == 0) return;
     for (u32 i = 0; i < n; ++i) {
-        if (row_named(list, layers[i].name)) continue;
+        if (row_there(list, (u32)ID_FIRST + i)) continue;                           // base 82: by its number, not its text
         add_row(STOCK_JSON_PLACE(document, KEY_LIST), i, source);
         ++rows_added;
     }
 }
 
 // At the catalog's write, under the database's lock: only the JSON functions' readers are called.
+// Base 82: a row the base added is known by its number, ids 16 to 16 + the count - 1, whatever its text (a label).
 extern "C" int op1f_lfos_row_is(const void* row) {
     u32 n = layer_count;
-    if (n == 0 || kind(row) != (u32)KIND_OBJECT) return 0;
-    const char* text = text_of(STOCK_JSON_MEMBER(row, KEY_TYPE));
-    if (text == 0) return 0;
-    for (u32 i = 0; i < n; ++i)
-        if (same_text(text, layers[i].name, NAME)) return 1;
-    return 0;
+    if (n == 0) return 0;
+    int id = row_number(row);
+    return id >= (int)ID_FIRST && (u32)id - (u32)ID_FIRST < n ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- LH: a list of LFO kinds opens
@@ -944,6 +981,15 @@ static void first_frame() {
         else
             op1f_log(3, LOG_FILE, 1, "lfo: '%s' of '%s' is a layer of the lists of LFOs, entry %u%s", layers[k].name, op1f_cards_2.slots[layers[k].slot].card->name,
                      (u32)ID_FIRST + k, drum);
+        if (labels[k])                                                              // base 82: its label, and one that does not show
+            op1f_log(3, LOG_FILE, 40, "lfo: '%s' of '%s' is shown as '%s' in the lists of LFOs", layers[k].name, op1f_cards_2.slots[layers[k].slot].card->name,
+                     labels[k]);
+        else if (label_why[k] == (u8)OP1F_B82_TAKEN)
+            op1f_log(2, LOG_FILE, 41, "lfo: the label '%s' of '%s' of '%s' is left aside: another row of the lists of LFOs shows it or is named so; its row shows its name",
+                     (const char*)layers[k].head + (u32)OP1F_B82_AT_LFO, layers[k].name, op1f_cards_2.slots[layers[k].slot].card->name);
+        else if (label_why[k] == (u8)OP1F_B82_NOT_IN_ORDER)
+            op1f_log(2, LOG_FILE, 41, "lfo: the label of '%s' of '%s' is left aside: it is not 1 to 15 characters of a-z, 0-9, ' ', '-' and '_'; its row shows its name",
+                     layers[k].name, op1f_cards_2.slots[layers[k].slot].card->name);
     }
     unit.countdown = PERIOD_FRAMES;
     if (n == 0) return;
@@ -974,9 +1020,9 @@ static void say_off(Layer* l) {
     b->off_said = 1;
     u32 guard = b->off_guard;
     if (!guard)
-        op1f_log(1, LOG_FILE, 6, "lfo: the wave of '%s' is switched off until its row is picked again: %u cycles in one call, %u declared", l->name, b->off_cycles, l->cycles);
+        op1f_log(1, LOG_FILE, 6, "lfo: the wave of '%s' is switched off until its row is picked or PERFS brings it back: %u cycles in one call, %u declared", l->name, b->off_cycles, l->cycles);
     else
-        op1f_log(1, LOG_FILE, 7, "lfo: the wave of '%s' is switched off until its row is picked again: the sound ran out of time and it grew or took the most, %u cycles a block in blocks over, %u before",
+        op1f_log(1, LOG_FILE, 7, "lfo: the wave of '%s' is switched off until its row is picked or PERFS brings it back: the sound ran out of time and it grew or took the most, %u cycles a block in blocks over, %u before",
                  l->name, b->off_cycles, b->off_from);
     u32 why = guard ? (u32)OP1F_LOST_BUDGET : (u32)OP1F_LOST_SLOW_PICK;
     b->lost = why;
@@ -1035,6 +1081,31 @@ static void waves_frame() {
         op1f_log(3, LOG_FILE, 8, "lfo: the wave of '%s' this period: %u call(s), %u cycles at most, %u on average, %u over", layers[k].name, calls[k], most[k],
                  divided(sum[k], calls[k]), over[k]);
     }
+}
+
+// Base 85: each wave of a layer of the pack in card slot `slot` that is switched off, or that the guard marked and was
+// not called since, is given another go, from PERFS (module/build_b85_back.h), on the display thread: re-armed as a
+// pick of its row re-arms it, masked, `off` last (budget_rearm), so that it is called again at its place's next block
+// if a place rides it. The red box is told at the next frame (lost_backs), once for each wave whose off line named its
+// pack. A line for each. How many came back.
+extern "C" unsigned op1f_lfos_back(unsigned slot) {
+    u32 back = 0, n = layer_count;
+    for (u32 k = 0; k < n && k < (u32)LAYERS; ++k) {
+        Layer* l = &layers[k];
+        if (l->slot != slot || l->wave == 0) continue;
+        Budget* b = &l->budget;
+        u32 mask;
+        MASK_OFF(mask);
+        u32 off = b->off || b->guard.tripped != 0 ? 1u : 0u;
+        u32 guard = b->off ? b->off_guard : 1u;                                     // not off yet: the guard's mark
+        if (off) budget_rearm(b);
+        MASK_ON(mask);
+        if (!off) continue;
+        op1f_log(3, LOG_FILE, 9, "lfo: the wave of '%s' is back: given another go after it was switched off %s", l->name,
+                 guard ? "when the sound ran out of time" : "for one call over the limit");
+        ++back;
+    }
+    return back;
 }
 
 extern "C" void op1f_lfos_frame() {

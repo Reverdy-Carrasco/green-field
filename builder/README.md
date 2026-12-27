@@ -15,6 +15,7 @@ This directory contains the browser-based install page, platform helper scripts 
 | `install.mjs` | Install planner: computes files to write and the exact expected post-copy disk listing from the helper's disk snapshot. |
 | `catalog.mjs` | Catalog loader and pack downloader: fetches selected packs from their author repositories and verifies size and SHA-256 ([docs/catalog.md](../docs/catalog.md)). |
 | `manual.mjs` | Pack manual reader: turns a pack's Markdown manual (named by its listing entry, hosted in its author's repository) into a tree of cards, key lines, knob legends, lists, notes, pictures and tables that the page draws as plain text. Never treats the file as HTML; pictures must stay inside the pack's repository. |
+| `paper.mjs` | The manuals of the packs on the unit as one document to print: which packs, in what order, and each one's part (its manual, or a short entry). `index.html` draws it and hands it to the browser's own print dialog. |
 | `ferret.mjs` | USB MIDI bootloader client: queries bootloader version and toggles the developer menu. |
 | `patch.mjs`, `ldr.mjs` | Firmware patcher and `.ldr` parser/writer: generates the patched open-field firmware image from stock `os.ldr`. |
 | `placement.mjs` | Flash placement calculator: simulates where the bootloader's write will land based on the disk listing and computes the pad file size needed for safe alignment. |
@@ -26,7 +27,7 @@ This directory contains the browser-based install page, platform helper scripts 
 | `build-image.mjs` | CLI firmware patcher using the same patching logic as the web page. |
 | `write-manifest.mjs` | Generates a versioned loader binary and manifest from a local build and stock `os.ldr` (used when updating the loader). |
 | `validate-builder.mjs`, `validate-devmode.mjs`, `validate-install.mjs` | Automated tests for the firmware patcher, bootloader MIDI protocol, and install planner. |
-| `validate-door.mjs`, `validate-packs-live.mjs`, `validate-ble.mjs` | Automated tests for the door protocol (against a mock device, over USB and over Bluetooth), pack-manager state logic, and the Bluetooth MIDI connection (against a simulated Bluetooth stack). |
+| `validate-door.mjs`, `validate-packs-live.mjs`, `validate-ble.mjs` | Automated tests for the door protocol (against a mock device, over USB and over Bluetooth), pack-manager state logic, and the page's connection to the unit (over Bluetooth against a simulated Bluetooth stack, over USB against simulated MIDI ports). |
 | `validate-room.mjs` | Automated tests for the pack memory calculator using synthetic pack files and `base.pack`. |
 | `ferret.LICENSE`, `open-xy.LICENSE` | MIT licenses for reused third-party code. |
 
@@ -91,12 +92,17 @@ node builder/validate-install.mjs
 ```
 
 ```bash
+node builder/validate-ble.mjs
+```
+
+```bash
 node builder/validate-room.mjs
 ```
 
 - `validate-devmode.mjs`: tests bootloader MIDI handshakes against a mock bootloader (does not touch real MIDI ports).
 - `validate-builder.mjs`: patches your stock `os.ldr` and verifies its SHA-256 matches the manifest (without `--stock`, runs only firmware-independent checks).
 - `validate-install.mjs`: tests install planning and placement math on synthetic disk layouts.
+- `validate-ble.mjs`: tests how the page connects, follows a restart, and notices a unit that goes away or comes back, by running the code in `index.html` against simulated Bluetooth and MIDI ports. A change to that code in `index.html` usually needs a change here.
 - `validate-room.mjs`: tests pack memory calculations on synthetic packs and `base.pack`.
 
 You can also test a full helper run without hardware by passing `-Source <dir>` (PowerShell) or `--source <dir>` (Python) to simulate a device disk, then running `node builder/validate-install.mjs --play <working-dir> --bootloader <version> --stock <your os.ldr>` to act as the web page.

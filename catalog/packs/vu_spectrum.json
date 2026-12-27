@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/vu_spectrum/picture.png"
+  },
+  "manual": {
+    "path": "packs/vu_spectrum/README.md"
   }
 }

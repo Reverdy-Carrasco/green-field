@@ -1,0 +1,31 @@
+{
+  "id": "dragonfly",
+  "author": "JohnnosRepos",
+  "status": "listed",
+  "categories": [
+    "synths",
+    "effects"
+  ],
+  "description": "Dragonfly suite: a synth with 277 presets in 29 genres, its effect dfly fx, and dragonfly duo, a two-sound engine for Anchor Arp.",
+  "repository": "https://github.com/JohnnosRepos/op1-field-packs",
+  "follow": "main",
+  "path": "dragonfly/dragonfly.pack",
+  "version": 12,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "dragonfly",
+      "place": "dragonfly"
+    }
+  ],
+  "picture": {
+    "path": "dragonfly/picture.png"
+  },
+  "changes": {
+    "path": "dragonfly/changes.json"
+  },
+  "manual": {
+    "path": "dragonfly/manual.md"
+  }
+}

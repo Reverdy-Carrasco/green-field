@@ -33,7 +33,7 @@ def engine(more=None, knobs=1, **changed):
 
 def effect(more=None, **changed):
     ask = {"kind": "effect", "name": "smear", "rides": "delay", "process": "smear_process", "cycles": 2000,
-           "params": values(2, "k", 0, 10, 1)}
+           "params": values(2, "k", 0, 10, 1), "wagons": True}
     if more is not None:
         ask["more"] = more
     ask.update(changed)
@@ -75,13 +75,14 @@ class EachKind(unittest.TestCase):
         ask = held(effect(ENV))
         self.assertEqual(pack_build.table_bytes_of(ask), 196)
         words = pack_build.ask_table_words((ask[0], ask[1], ask[2], ask[3], dict(ask[4], more_symbol="the_more")))
-        self.assertEqual(words[-5:], [bytes(2 * pack_build.PARAM.size), "0", 0, 2, "the_more"])     # base 44's two words 0, the tail at +188
+        self.assertEqual(words[-5:], [bytes(2 * pack_build.PARAM.size), "0", 1, 2, "the_more"])     # base 44's two words (no picture, wagons), the tail at +188
         addresses = pack_build.table_addresses(ask)
         self.assertIn(("wagon", 180), addresses)
         self.assertEqual(addresses[-1], ("more", 192))
 
     def test_an_effect_with_wagons_and_more_values(self):
-        for changed, picture, word in (({"wagon": "smear_wagon"}, "smear_wagon", 0), ({"wagons": True}, "0", 1),
+        for changed, picture, word in (({"wagon": "smear_wagon", "wagons": False}, "smear_wagon", 0), ({"wagons": False}, "0", 0),
+                                       ({"wagon": "smear_wagon"}, "smear_wagon", 1), ({"wagons": True}, "0", 1),
                                        ({"wagon": "smear_wagon", "wagons": True}, "smear_wagon", 1)):
             with self.subTest(changed=changed):
                 ask = held(effect(ENV, **changed))
@@ -98,8 +99,8 @@ class EachKind(unittest.TestCase):
         self.assertTrue(pack_build.has_drum_voices([ask]) and pack_build.has_more([ask]))
 
     def test_no_more_values_is_the_table_as_before(self):
-        for ask, size in ((engine(), 284), (engine([]), 284), (effect(), 180), (effect([]), 180), (drum(), 48), (drum([]), 48),
-                          (effect([], wagon="smear_wagon"), 184), (effect(wagons=True), 188)):
+        for ask, size in ((engine(), 284), (engine([]), 284), (effect(), 188), (effect([]), 188), (drum(), 48), (drum([]), 48),
+                          (effect(wagons=False), 180), (effect([], wagon="smear_wagon", wagons=False), 184), (effect(wagons=True), 188)):
             with self.subTest(ask=ask):
                 taken = held(ask)
                 self.assertNotIn("more", taken[4])
@@ -119,6 +120,57 @@ class EachKind(unittest.TestCase):
         self.assertIn("    .long 64\n    .long op1f_card_bloom_ask_0_more\n.size op1f_card_bloom_ask_0,", text)
 
 
+class WagonsDeclared(unittest.TestCase):
+    """An effect that is not a layer says "wagons": true (base 44's word OP1F_HOSTED_WAGONS at +184) or false; the tool
+    refuses an ask that says neither. A layer leaves it out or says false."""
+
+    def test_an_effect_without_the_key_is_refused(self):
+        ask = effect()
+        del ask["wagons"]
+        with self.assertRaises(ValueError) as refused:
+            held(ask)
+        said = str(refused.exception)
+        for words in ('an effect \'smear\', says neither "wagons": true nor "wagons": false', "places 32 to 95 (OP1F_PLACE_HOSTED + n)",
+                      'a new effect is written that way and says true. "wagons": false keeps an effect that runs without wagons '
+                      "today as it is"):
+            self.assertIn(words, said)
+        with self.assertRaisesRegex(ValueError, "says neither"):
+            pack_build.render_card(recipe(ask), "bloom.json")
+
+    def test_true_is_188_bytes_with_the_word(self):
+        ask = held(effect(wagons=True))
+        self.assertIs(ask[4].get("wagons"), True)
+        self.assertEqual(pack_build.table_bytes_of(ask), pack_build.EFFECT_HOSTED_BYTES)
+        self.assertEqual(pack_build.EFFECT_HOSTED_BYTES, 188)
+        self.assertEqual(pack_build.ask_table_words(ask)[-2:], ["0", pack_build.HOSTED_WAGONS])     # no picture, then the word
+        self.assertTrue(pack_build.ask_words(*ask).endswith(", wagons"))
+        self.assertIn("    .long 7, 188, op1f_card_bloom_ask_0\n", pack_build.render_card(recipe(effect()), "bloom.json"))
+
+    def test_false_leaves_the_table_at_180_bytes(self):
+        ask = held(effect(wagons=False))
+        self.assertNotIn("wagons", ask[4])
+        self.assertEqual(pack_build.table_bytes_of(ask), 180)
+        self.assertNotIn("wagons", pack_build.ask_words(*ask))
+        self.assertIn("    .long 7, 180, op1f_card_bloom_ask_0\n", pack_build.render_card(recipe(effect(wagons=False)), "bloom.json"))
+
+    def test_a_layer_is_180_bytes_and_refuses_true(self):
+        layer = {"kind": "effect", "name": "train", "layer": True, "process": None}
+        for changed in ({}, {"wagons": False}):
+            with self.subTest(changed=changed):
+                ask = held(dict(layer, **changed))
+                self.assertNotIn("wagons", ask[4])
+                self.assertEqual(pack_build.table_bytes_of(ask), 180)
+                self.assertIn("    .long 7, 180, op1f_card_bloom_ask_0\n", pack_build.render_card(recipe(dict(layer, **changed)), "bloom.json"))
+        with self.assertRaisesRegex(ValueError, "a layer runs on no wagon"):
+            held(dict(layer, wagons=True))
+
+    def test_wagons_is_true_or_false(self):
+        for value in (1, 0, "true", None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "its wagons is true or false"):
+                    held(effect(wagons=value))
+
+
 class TheCard(unittest.TestCase):
     def test_the_mark_only_with_more_values(self):
         for ask in (engine(ENV), effect(ENV), drum(ENV)):
@@ -136,12 +188,12 @@ class TheCard(unittest.TestCase):
     def test_one_mark_for_several_tables(self):
         text = pack_build.render_card(recipe(engine(ENV), effect(ENV), effect(name="plain")), "bloom.json")
         self.assertEqual(text.count("    .long op1f_more_1\n"), 1)
-        self.assertIn("    .long 8, 292, op1f_card_bloom_ask_0\n    .long 7, 196, op1f_card_bloom_ask_1\n    .long 7, 180, op1f_card_bloom_ask_2\n", text)
+        self.assertIn("    .long 8, 292, op1f_card_bloom_ask_0\n    .long 7, 196, op1f_card_bloom_ask_1\n    .long 7, 188, op1f_card_bloom_ask_2\n", text)
         self.assertNotIn("op1f_card_bloom_ask_2_more", text)
 
     def test_the_array_follows_its_table(self):
         text = pack_build.render_card(recipe(effect(ENV)), "bloom.json")
-        self.assertIn("    .long 0\n    .long 0\n    .long 2\n    .long op1f_card_bloom_ask_0_more\n.size op1f_card_bloom_ask_0, .-op1f_card_bloom_ask_0\n"
+        self.assertIn("    .long 0\n    .long 1\n    .long 2\n    .long op1f_card_bloom_ask_0_more\n.size op1f_card_bloom_ask_0, .-op1f_card_bloom_ask_0\n"
                       ".global op1f_card_bloom_ask_0_more\n.type op1f_card_bloom_ask_0_more, STT_OBJECT\nop1f_card_bloom_ask_0_more:\n"
                       "    .ascii \"env amount\"\n    .fill 6, 1, 0\n    .long 0\n    .long 100\n    .long 50\n"
                       "    .ascii \"shape\"\n    .fill 11, 1, 0\n    .long -64\n    .long 63\n    .long 0\n"
@@ -266,11 +318,12 @@ class Linked(unittest.TestCase):
                 self.assertTrue(said.endswith(", 2 more value(s): env amount 0..100 from 50; shape -64..63 from 0"), said)
                 if ask["kind"] == "effect":                 # base 44's two words read as before
                     self.assertEqual(read[4].get("wagon"), ORIGIN + 0x40 if ask.get("wagon") else 0)
-                    self.assertEqual(read[4].get("wagons", False), bool(ask.get("wagons")))
+                    self.assertEqual(read[4].get("wagons", False), ask["wagons"])
                     self.assertEqual("a wagon's picture" in said, bool(ask.get("wagon")))
 
     def test_tables_without_a_tail_read_as_before(self):
-        for ask in (effect(), effect(wagons=True), effect(wagon="smear_wagon"), engine(), drum()):
+        for ask in (effect(), effect(wagons=False), effect(wagons=True), effect(wagon="smear_wagon"), effect(wagon="smear_wagon", wagons=False),
+                    engine(), drum()):
             with self.subTest(ask=ask):
                 (_kind, _size, _what, read, wrong), _fields = self.read(held(ask))
                 self.assertIsNone(wrong)

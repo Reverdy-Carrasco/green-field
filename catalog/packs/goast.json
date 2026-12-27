@@ -5,13 +5,13 @@
   "categories": [
     "effects"
   ],
-  "description": "Six strings, tubes or bars ring together on a chord, excited by what you play. After the Kinotone Ghosts; not affiliated.",
+  "description": "Six strings, tubes or bars ring on a chord, excited by what you play. Inspired by the Kinotone Ghosts. Independent pack.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "b79cc6b432c09bd78247678acaeb118ac16ac5b5",
+  "commit": "9c2748b533e6e98f26d86258849dc582d26843ac",
   "path": "goast/goast.pack",
-  "sha256": "910f3ec81ac73cc5e485cd6aa5bc02d419ed5aad104cd40ab140171fd53dc46a",
-  "bytes": 53664,
-  "version": 1,
+  "sha256": "efad4fcf22e562f3054e4d6e23d640a1a465b86534c736b7a3f40e7feac2343b",
+  "bytes": 72908,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],

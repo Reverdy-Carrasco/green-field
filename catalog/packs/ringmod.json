@@ -1,0 +1,27 @@
+{
+  "id": "ringmod",
+  "author": "krikorparis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects",
+    "modulation"
+  ],
+  "description": "The Ring: Moog MF-102 ring modulator emulation, stereo, with its LFO, drive, mic or line in as carrier, tempo lock.",
+  "repository": "https://github.com/krikorparis/op1f-packs",
+  "follow": "main",
+  "path": "ringmod/ringmod.pack",
+  "version": 15,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "ringmod/thumb.png"
+  },
+  "changes": {
+    "path": "ringmod/changes.json"
+  },
+  "manual": {
+    "path": "ringmod/manual.md"
+  }
+}

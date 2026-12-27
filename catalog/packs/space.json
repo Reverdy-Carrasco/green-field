@@ -1,0 +1,25 @@
+{
+  "id": "space",
+  "author": "mdunlap",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Based on SPACE from DR34MLESS by swtdr34mz: a long, dark, slowly moving 80s digital hall, for a sound or the master.",
+  "repository": "https://github.com/mdunlap/space-op1",
+  "follow": "release",
+  "path": "out/space.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/space.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}

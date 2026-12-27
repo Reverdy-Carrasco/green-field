@@ -18,7 +18,7 @@ HOST = os.path.join(ROOT, "tools", "tests", "host")
 MODULE = os.path.join(ROOT, "module")
 HARNESS = os.path.join(HOST, "usage_test.cpp")
 VSWHERE = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Microsoft Visual Studio", "Installer", "vswhere.exe")
-FEWEST_CASES = 16                                         # base 76: a pack on again
+FEWEST_CASES = 55                                         # base 77: the events, FREE by the second heaviest, the review, a part stopped
 
 
 def vcvarsall():
@@ -92,6 +92,54 @@ class Usage(unittest.TestCase):
             text = load("module", source)
             self.assertEqual(text.count(add), 1, (source, add))
 
+    def test_one_tick_count_per_sequencer_tick(self):                # (and per hosted guest tick: seqhost)
+        text = load("module", "build_r6_seq.cpp")             # the sequencer's tick counts for the usage too
+        self.assertEqual(text.count("++op1f_usage_seq[reg[n].slot];"), 2)   # seq_tick's, and a hosted guest's tick (guest_call)
+
+
+    def test_base_77_free_for_packs_and_the_live_render_marked(self):
+        recipe = load("packs", "base.json")
+        for name in ("op1f_sound_free", "op1f_sound_free_1", "op1f_sound_effect_new", "op1f_sound_effect_new_1"):
+            self.assertEqual(recipe["exports"].count(name), 1, name)
+        for name in ("op1f_usage_stack", "op1f_usage_block", "op1f_usage_live", "op1f_usage_parts"):
+            self.assertNotIn(name, recipe["exports"], name)       # the page's and the units', no pack's
+        source = load("module", "build_b75_usage.cpp")
+        self.assertIn('extern "C" const unsigned op1f_sound_free_1 OP1F_NAMED("op1f_sound_free_1");', source)
+        self.assertIn("const unsigned op1f_sound_free_1 = 1;", source)
+        extra = load("module", "build_b59_extra.cpp")
+        body = extra[extra.index("static u32 live_timed("):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(body.index("USAGE_LIVE();"), body.index("live_render(r0, r1, r2)"))
+        self.assertLess(body.index("live_render(r0, r1, r2)"), body.index("USAGE_BLOCK("))
+        self.assertIn("| 77 |", load("docs", "base.md"))
+        self.assertIn("`op1f_sound_free_1`", load("docs", "base.md"))
+        self.assertIn("`op1f_sound_effect_new_1`", load("docs", "base.md"))      # base 88
+
+    def test_base_77_each_kind_named_by_a_unit_of_the_base(self):
+        # The kind of a part comes from its unit's own source name (__BASE_FILE__): a unit renamed would give kind 0.
+        sources = load("packs", "base.json")["sources"]
+        for header, start, least in (("build_b75_usage_add.h", "constexpr unsigned op1f_usage_kind(", 5),
+                                     ("build_b70_lost.h", "constexpr unsigned op1f_lost_kind(", 6)):
+            text = load("module", header)
+            body = text[text.index(start):]
+            body = body[:body.index("\n}\n")]
+            names = re.findall(r'"(build_\w+)"', body)
+            self.assertGreaterEqual(len(set(names)), least, (header, names))
+            for name in names:
+                self.assertEqual(sources.count("module/%s.cpp" % name), 1, (header, name))
+                self.assertTrue(os.path.exists(os.path.join(MODULE, name + ".cpp")), (header, name))
+
+    def test_what_packs_are_told_to_use_is_exported(self):
+        # op1f_usage_of was declared OP1F_NAMED for packs but never in packs/base.json, so the usage pack's weak
+        # import was 0 on every base. Every name the header gives packs must be declared there, defined, and exported once.
+        exports = load("packs", "base.json")["exports"]
+        header, source = load("module", "build_b75_usage.h"), load("module", "build_b75_usage.cpp")
+        for name in ("op1f_usage_of", "op1f_usage_all", "op1f_usage_1", "op1f_sound_free", "op1f_sound_free_1"):
+            self.assertEqual(exports.count(name), 1, name + " is not exported by packs/base.json")
+            self.assertIn('OP1F_NAMED("%s")' % name, header + load("module", "build_r6e_card.h"), name)
+            self.assertRegex(source, r"\b%s\b\s*(\(|=)" % name, name)
+        self.assertIn("const unsigned op1f_usage_1 = 1;", source)
+        self.assertIn("`op1f_usage_1`", load("docs", "base.md"))
 
 if __name__ == "__main__":
     unittest.main()

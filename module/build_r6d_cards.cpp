@@ -157,7 +157,8 @@
 //   blank page with its name and `switched off` or `no room`, as an effect's. A sound that names an engine whose pack is
 //   away has no pack whose page could stand in: the engines unit answers it with no card, and no page stands in for it
 //   (the firmware's own engine page shows; the sound stays silent). One entry is kept ready at a time: where a synth
-//   sound rides both a pack's effect and a pack's engine, the effect's page is the one kept ready.
+//   sound rides both a pack's effect and a pack's engine, the effect's page is the one kept ready. (Open-field 315:
+//   while one of them stands in at the top, the other's entry is written beside it: beside_frame.)
 //
 // The engines unit's names are weak: away, this unit is base 28's in all it does. What base 28's unit said follows and
 // holds.
@@ -764,6 +765,9 @@ extern "C" void op1f_keeps_frame() OP1F_NAMED("op1f_keeps_frame");
 // not read.
 extern "C" void __attribute__((weak)) op1f_options_frame() OP1F_NAMED("op1f_options_frame");
 extern "C" int __attribute__((weak)) op1f_options_down(unsigned key) OP1F_NAMED("op1f_options_down");
+// Base 85: the manuals' shortcut (module/build_b85_state.cpp), weak: offered every key's down and up and every turn
+// first, before the top page and the packs; not 0 when the event is the shortcut's (COM under help).
+extern "C" int __attribute__((weak)) op1f_manuals_key(unsigned what, unsigned key, unsigned ms, unsigned top_up) OP1F_NAMED("op1f_manuals_key");
 #ifndef OP1F_BUILD_R6E_CARD_H
 enum { OP1F_ASK_OPTIONS = 10 };
 #endif
@@ -782,6 +786,21 @@ static int (*const b65_none_lfo_more_up)(int key) = 0;
 extern "C" int op1f_lfo_more_turn(int knob, int turn) OP1F_NAMED("op1f_lfo_more_turn") __attribute__((weak));
 extern "C" int op1f_lfo_more_down(const unsigned* record, int shifted) OP1F_NAMED("op1f_lfo_more_down") __attribute__((weak));
 extern "C" int op1f_lfo_more_up(int key) OP1F_NAMED("op1f_lfo_more_up") __attribute__((weak));
+#endif
+
+// Base 80: a key's press handed on later (module/build_b80_key_pass.cpp). Told every down offered to the packs, with
+// the slot + 1 that took it (0: none), so that a press a pack took is kept for it to hand on; and asked, at the up of a
+// key a pack took (after its taker was told) and before any new down of a key, where an up is owed: 0 none, else where
+// the press handed on went (KEY_TO_..., op1f_cards_key_hand), and the up goes there too, as an up goes where its down
+// went. The press kept is let go at that ask. Weak: away, a taken down's up is taken, as before.
+#if defined(OP1F_HOST) && !defined(OP1F_KEY_PASS_HOST)
+static void (*const b80_none_key_pass_took)(const unsigned* record, int shifted, unsigned who) = 0;
+#define op1f_key_pass_took (*b80_none_key_pass_took)
+static unsigned (*const b80_none_key_pass_owed)(unsigned key) = 0;
+#define op1f_key_pass_owed (*b80_none_key_pass_owed)
+#else
+extern "C" void op1f_key_pass_took(const unsigned* record, int shifted, unsigned who) OP1F_NAMED("op1f_key_pass_took") __attribute__((weak));
+extern "C" unsigned op1f_key_pass_owed(unsigned key) OP1F_NAMED("op1f_key_pass_owed") __attribute__((weak));
 #endif
 
 // R5: the effects unit's (base 28's effects unit): its frame work, once a frame on the display thread behind the
@@ -897,6 +916,11 @@ extern "C" int op1f_drum_holds(unsigned card_slot, unsigned ask) OP1F_NAMED("op1
 #endif
 // R48 (base 55): the tape view's frame work (module/build_r48_tape_view.cpp), weak: away, nothing of it.
 extern "C" void op1f_tape_view_tick() OP1F_NAMED("op1f_tape_view_tick") __attribute__((weak));
+// Behind base 82: tapes asked for by a pack (module/build_b83_tape_asks.cpp), weak: away, nothing of it.
+extern "C" void op1f_tape_asks_hold(void) OP1F_NAMED("op1f_tape_asks_hold") __attribute__((weak));
+extern "C" void op1f_tape_asks_frame(void) OP1F_NAMED("op1f_tape_asks_frame") __attribute__((weak));
+// Base 87: the tape's controls for a pack (module/build_b87_tape_controls.cpp), weak: away, nothing of it.
+extern "C" void op1f_tape_controls_frame(void) OP1F_NAMED("op1f_tape_controls_frame") __attribute__((weak));
 // Base 59: extra sounds: the extra sounds' frame work (module/build_b59_extra.cpp), weak: away, nothing of it.
 #if defined(OP1F_HOST)
 static void (*const b59_none_extra_frame)() = 0;
@@ -1171,6 +1195,20 @@ static struct {
     u32 followed;                                       // the entry held ready is an LFO layer's that followed its moved screen by the LFO unit's own answer (effect_off_top)
 } fx;
 
+// Open-field 315: the entries written beside the page up (beside_frame), the display thread's.
+enum { BESIDE_SET = 30 };                               // the frames a page stays up before its document counts as set on the screen
+static struct {
+    u32 pairs;                                          // a bit a pair of the table this unit wrote beside the page up
+    u32 mode1[OP1F_STAND_ENTRIES];                      // what it wrote there: the mode + 1
+    u32 screen[OP1F_STAND_ENTRIES];                     // and the screen
+    u32 slot[OP1F_STAND_ENTRIES];                       // and the card whose page it is
+    const void* set_document[MOST];                     // a card's document set on the screen (its page up BESIDE_SET frames), not released since
+    u32 up_slot;                                        // the page up at the top: its slot + 1, 0 for none counted
+    const void* up_document;                            // and its document
+    u32 up_frames;                                      // the frames it has been up
+    void* kept[OP1F_STAND_ENTRIES];                     // a document that left 77 while its page was kept beside by that pair: released once it no longer is
+} beside;
+
 // R6d: the base's own page for an engine away, of its picture away.svg. The display thread's.
 static struct {
     void* document;                                     // made from away.svg, once; 0 when it could not be
@@ -1299,9 +1337,11 @@ unsigned op1f_cards_stand_in_shown;
 // from any thread, in no order. `missed`: calls that found every place taken, since the start.
 // R17 (base 39): and for an input call, the event's `thread` word, written by the dispatch once the place is taken and
 // cleared with it (0 for every other kind), for op1f_cards_input_keyed.
+// Base 80: and the event's what and key (EVENT_OF), written and cleared with the thread word, for op1f_cards_input_now.
 enum { RECORDS_MOST = 8 };
 static struct {
-    volatile u32 kind, who, sp, thread;
+    volatile u32 kind, who, sp, thread, event;
+    volatile u32 aside;                                                             // base 80: the unit's turn inside it: no call inside takes its time off it
     u32 began, busy;                                                                // base 75: the cycles and the audio's at the call's start
 } records[RECORDS_MOST];
 
@@ -1879,6 +1919,8 @@ extern "C" OP1F_APART void op1f_cards_call_in(unsigned kind, unsigned slot, Op1f
         records[i].kind = kind;
         records[i].sp = sp;
         records[i].thread = 0;                                                      // R17: the dispatch writes an input call's
+        records[i].event = 0;                                                       // base 80: and its event
+        records[i].aside = 0;
         records[i].who = slot + 1u;
         records[i].busy = AUDIO_BUSY();                                             // base 75
         records[i].began = stamp();
@@ -1888,6 +1930,16 @@ extern "C" OP1F_APART void op1f_cards_call_in(unsigned kind, unsigned slot, Op1f
     if (place == 0) records_missed = records_missed + 1u;                          // every place taken: no record, so the call's notes are refused
     MASK_ON(mask);
     kept->who = place;
+}
+
+// The places of the call records not taken now: the sequencer unit asks before it takes two more for a hosted call, so
+// that a train of hosted cars cannot fill the table other threads' calls need.
+extern "C" unsigned op1f_cards_records_free(void) {
+    u32 free_places = 0, mask;
+    MASK_OFF(mask);
+    for (u32 i = 0; i < (u32)RECORDS_MOST; ++i) if (records[i].who == 0) ++free_places;
+    MASK_ON(mask);
+    return free_places;
 }
 
 extern "C" OP1F_APART void op1f_cards_call_out(unsigned kind, const Op1fCallKept* kept) {
@@ -1903,13 +1955,14 @@ extern "C" OP1F_APART void op1f_cards_call_out(unsigned kind, const Op1fCallKept
         u32 sp = records[place - 1u].sp, nearest = 0xffffffffu, outer = 0;         // a call inside another (a note heard inside a
         for (u32 i = 0; i < (u32)RECORDS_MOST; ++i) {                               // tick): off the nearest one around it
             u32 w = records[i].who, at = records[i].sp;
-            if (i == place - 1u || w == 0 || records[i].kind == (u32)OP1F_CALL_SHOWN || at < sp || !around(at, sp) || at >= nearest) continue;
+            if (i == place - 1u || w == 0 || records[i].kind == (u32)OP1F_CALL_SHOWN || records[i].aside || at < sp || !around(at, sp) || at >= nearest) continue;
             nearest = at;
             outer = w;
         }
         if (outer - 1u < (u32)OP1F_SLOTS_MOST) USAGE_CALLS_SUB(outer - 1u, took);
     }
     records[place - 1u].thread = 0;                                                 // R17: the input call's mark cleared with it
+    records[place - 1u].event = 0;                                                  // base 80: and its event
     records[place - 1u].who = 0;                                                    // exactly the place this call took
     MASK_ON(mask);
 }
@@ -1956,27 +2009,56 @@ extern "C" int op1f_cards_inside(const Op1fCard* card) {
 // function, a tick, another card's input call, an event of the keys that play notes. nearest_call's walk, with the
 // thread word read in the same masked instant as the record's other words. For op1f_sample_drop
 // (module/build_r17_sample.cpp), which posts to the firmware's queue only from the key thread.
-extern "C" int op1f_cards_input_keyed(const Op1fCard* card) OP1F_NAMED("op1f_cards_input_keyed");
-extern "C" OP1F_APART int op1f_cards_input_keyed(const Op1fCard* card) {
-    int slot = slot_of(card);
-    if (slot < 0) return 0;
-    u32 here = stack_here(), nearest = 0xffffffffu, best = 0, best_thread = 0;
+// Base 80: nearest_call's walk for an input call of the card in `slot`: 1 when the nearest of the base's calls into
+// packs around the caller is one, with its record's thread and event words read in the same masked instant as its
+// other words (and its place + 1, for the unit's turn inside it); 0 otherwise (a frame function, a tick, another card's
+// input call, no call).
+static OP1F_APART u32 nearest_input(u32 slot, u32* thread_out, u32* event_out, u32* place_out = 0) {
+    u32 here = stack_here(), nearest = 0xffffffffu, best = 0, best_thread = 0, best_event = 0, best_place = 0;
     for (u32 i = 0; i < (u32)RECORDS_MOST; ++i) {
-        u32 mask, who, at, kind, thread;
+        u32 mask, who, at, kind, thread, event;
         MASK_OFF(mask);
         who = records[i].who;
         at = records[i].sp;
         kind = records[i].kind;
         thread = records[i].thread;
+        event = records[i].event;
         MASK_ON(mask);
         if (who == 0 || !around(at, here) || at >= nearest) continue;
         nearest = at;
         best = (kind + 1u) << 16 | who;
         best_thread = thread;
+        best_event = event;
+        best_place = i + 1u;
     }
     u32 calling = state.calling, at = state.calling_sp;
     if (calling != 0 && around(at, here) && at < nearest) return 0;                 // inside a frame function
-    return best == (((u32)OP1F_CALL_INPUT + 1u) << 16 | ((u32)slot + 1u)) && best_thread == (u32)OP1F_KEY_THREAD ? 1 : 0;
+    if (best != (((u32)OP1F_CALL_INPUT + 1u) << 16 | (slot + 1u))) return 0;
+    *thread_out = best_thread;
+    *event_out = best_event;
+    if (place_out != 0) *place_out = best_place;
+    return 1;
+}
+
+extern "C" int op1f_cards_input_keyed(const Op1fCard* card) OP1F_NAMED("op1f_cards_input_keyed");
+extern "C" OP1F_APART int op1f_cards_input_keyed(const Op1fCard* card) {
+    int slot = slot_of(card);
+    if (slot < 0) return 0;
+    u32 thread = 0, event = 0;
+    return nearest_input((u32)slot, &thread, &event) && thread == (u32)OP1F_KEY_THREAD ? 1 : 0;
+}
+
+// Base 80: the event of the input call of this card nearest around the caller, for op1f_key_pass
+// (module/build_b80_key_pass.cpp): INPUT_NOW_IN, INPUT_NOW_KEYED when the event came on the key thread, its what in
+// bits 8 to 15 and its key in bits 16 to 23; 0 when the nearest call is not an input call of this card.
+enum { INPUT_NOW_IN = 1, INPUT_NOW_KEYED = 2 };
+extern "C" unsigned op1f_cards_input_now(const Op1fCard* card) OP1F_NAMED("op1f_cards_input_now");
+extern "C" OP1F_APART unsigned op1f_cards_input_now(const Op1fCard* card) {
+    int slot = slot_of(card);
+    if (slot < 0) return 0;
+    u32 thread = 0, event = 0;
+    if (!nearest_input((u32)slot, &thread, &event)) return 0;
+    return (u32)INPUT_NOW_IN | (thread == (u32)OP1F_KEY_THREAD ? (u32)INPUT_NOW_KEYED : 0u) | event;
 }
 
 // R1: a page asked for, by op1f_page_open and op1f_page_show alike, from any thread: the document, how it was asked
@@ -2245,9 +2327,26 @@ static OP1F_APART void entry_drop() {
 // The entry of `mode` written for `screen`, from the display thread, once the page's document is under 77: the screen,
 // then the mode + 1, in one masked instant; from then on our call answers 77 for that screen of that mode. An entry
 // this unit held for the other pair is taken back first: one document stands under 77.
+// Open-field 315: one held for another pair of the same mode is not taken back here but handed to the pairs beside the
+// page up as it stands, so that our call never stops answering 77 for it; beside_frame keeps it, at the end of this
+// frame's work, only where it still holds (a page of the other kind of the place the owner sees), else takes it back
+// there. A pair written beside is this entry's from now on.
 static OP1F_APART void entry_write(u32 mode, u32 screen, u32 engine) {
     u32 pair = pair_for(mode, engine), mask;                                        // R6: an engine's page has its own entry
-    if (fx.held != 0 && fx.held != pair + 1u) entry_drop();
+    beside.pairs &= ~(1u << pair);                                                  // open-field 315: the pair is held now, no longer beside
+    if (fx.held != 0 && fx.held != pair + 1u) {
+        if (fx.held_mode1 == mode + 1u) {                                           // open-field 315: handed beside the page that takes its place
+            u32 was = fx.held - 1u;
+            beside.pairs |= 1u << was;
+            beside.mode1[was] = fx.held_mode1;
+            beside.screen[was] = fx.held_screen;
+            fx.held = 0;                                                            // as entry_drop leaves it, the table but untouched
+            fx.ready = 0;
+            fx.followed = 0;
+        } else {
+            entry_drop();
+        }
+    }
     volatile unsigned* at = &op1f_stand_screens[2u * pair];                          // the pair: {mode + 1, screen}
     PINNED(at);                                                                     // R6: one register holds the pair for both stores
     MASK_OFF(mask);
@@ -3065,6 +3164,25 @@ static OP1F_APART void* away_page() {
     return awaypage.document != 0 ? awaypage.document : blank_page();
 }
 
+// Open-field 315: is the entry held an engine's (a card's, or the drum engine's), kept ready in its own mode for the
+// card and ask the place the owner sees there still rides, at the same screen? ahead_of answers a place's effect first,
+// so a place that rides an effect as well would have its engine's entry taken back for the effect's: coming back to a
+// mode left on the engine's page (T1), the firmware's request of that screen comes some frames after the mode changed,
+// and found no entry for it.
+static OP1F_APART int engine_kept(u32 mode) {
+    if (fx.held != (u32)OP1F_STAND_ENGINE + 1u || fx.held_mode1 != mode + 1u || fx.ready_away) return 0;
+    Op1fStanding a;
+    u32 m = 0, screen = 0;
+    const char* name = 0;
+    if (mode == (u32)DRUM_MODE) {
+        if (!drum_answer(&a, &screen, 0)) return 0;                                 // the drum engine's page of the drum sound
+    } else if (&op1f_engines_ahead == 0 || !op1f_engines_ahead(&a, &m, &screen, &name) || m != mode || a.slot >= (u32)OP1F_SLOTS_MOST ||
+               head_of(a.slot, a.ask) == 0) {
+        return 0;                                                                   // its engine card's page (an engine away has no card)
+    }
+    return screen == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask ? 1 : 0;
+}
+
 // Once a frame on the display thread, after the stand-in's work (and in a frame with nothing else to do): the entry
 // kept ready while no effect's page is up. An entry held with no stand-in placed and not ready is taken back. One held
 // ready stays while its page's document stands under 77 and, in its own mode, while the place the owner sees there
@@ -3084,8 +3202,8 @@ static OP1F_APART void ready_frame(u32 mode, u32 screen) {
         u32 other = fx.ready && state.screen != 0 && fx.held_mode1 != mode + 1u ? 1u : 0u;   // R6b: held for another mode than the unit is in
         u32 mine = fx.ready && state.screen != 0 && (void*)state.screen[SCREEN_DOCUMENT] == fx.ready_document ? 1u : 0u;
         if (other) mine = 1u;                                                       // R6b: kept whatever document that mode puts under 77
-        if (mine && fx.held_mode1 == mode + 1u) mine = ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask &&
-                                                       (!lfo || fx.ahead_engine == (u32)BY_LFOS) ? 1u : 0u;
+        if (mine && fx.held_mode1 == mode + 1u) mine = (ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask &&
+                                                        (!lfo || fx.ahead_engine == (u32)BY_LFOS)) || engine_kept(mode) ? 1u : 0u;   // open-field 315: an engine's kept too
         else if (mine && ahead) mine = 0;                                           // the mode the unit is in has a ride of its own
         if (mine) return;
         u32 answered = fx.held_mode1 == mode + 1u && op1f_screen_asked == fx.held_screen ? 1u : 0u;   // the last request answered 77 by it
@@ -3112,6 +3230,133 @@ static OP1F_APART void ready_frame(u32 mode, u32 screen) {
     fx.ready_ask = a.ask;
     fx.ready_away = fx.ahead_away;                                                  // R6b
     ++fx.readied;
+}
+
+// Open-field 315: the entries beside the page up. While a pack's page stands in at the top for one screen of the place
+// the owner sees (an effect's or a hosted page, an engine's, an LFO layer's, the drum engine's), the same place's
+// other pages of a pack, of the other kinds, have their entries written too, each in its kind's pair: so the
+// firmware's request of such a screen (T1 from the effect's page on T3, T3 from the engine's on T1, T4) is answered 77
+// when the key thread makes it, whatever the threads' timing, and no frame of the firmware's own page for it is
+// drawn; stand_frame hands the page over under 77 in its next frame, as from one effect's page to another's (no
+// document is put for them: 77 keeps the page up's until then). Before, the page up's entry was the only one, and the
+// unit showed its own page (DSynth's on T1) for about six frames until the stand-in caught up. A pair is written only
+// for a page stand_frame would place (a card's, with its head, in this mode: not an engine away's), only while the
+// pair is free or holds what was written beside before (an entry the effects or the engines unit wrote at a pick
+// stays theirs), and never the page up's own (fx.held). Each is taken back, the mode first, only where it still holds
+// what was written, as entry_drop takes one back: as soon as no page stands in at the top of this mode, the base's
+// top page is up, or the place no longer rides that page. Where the last request of the mode was answered 77 by one
+// taken back and no page stands in, the firmware is asked again, as ready_frame asks it, so its own screen comes back.
+// A document put under 77 while 77 is on the screen is drawn at the next frame only when the firmware set it on the
+// screen before (a change of screen with it under 77) and its shapes were not released since; else 77 stays black
+// until the firmware's change of screen that the hand-over asks for, some frames later (seen on an emulated unit,
+// 2026-12-15). So a pair is written beside only for a card whose page has stood up at the top for BESIDE_SET frames
+// (the change of screen asked when it was placed is long past) and whose document no one released since, or for a
+// page on the base's blank page (drawn at once: the card paints it, and it is never released), and the
+// document of a page kept beside that leaves 77 keeps its shapes (release_left_77) until it is no longer kept beside.
+
+// A pair written beside taken back. 1 when the last request of `mode` asked for its screen.
+static OP1F_APART u32 beside_drop(u32 pair, u32 mode) {
+    u32 bit = 1u << pair, mask;
+    if ((beside.pairs & bit) == 0) return 0;
+    beside.pairs &= ~bit;
+    volatile unsigned* at = &op1f_stand_screens[2u * pair];                          // the pair: {mode + 1, screen}
+    PINNED(at);
+    MASK_OFF(mask);
+    if (at[0] == beside.mode1[pair] && at[1] == beside.screen[pair]) {
+        at[0] = 0;                                                                  // the mode first
+        at[1] = 0;
+    }
+    MASK_ON(mask);
+    return beside.mode1[pair] == mode + 1u && op1f_screen_asked == beside.screen[pair] ? 1u : 0u;
+}
+
+// A pair written beside for `screen` of `mode`: the screen, then the mode + 1, in one masked instant, as entry_write
+// writes one; only while the pair is free or holds what was written beside before, else left as it is and forgotten.
+static OP1F_APART void beside_write(u32 pair, u32 mode, u32 screen, u32 slot) {
+    u32 bit = 1u << pair, mask, put = 0;
+    volatile unsigned* at = &op1f_stand_screens[2u * pair];
+    PINNED(at);
+    beside.slot[pair] = slot;
+    if ((beside.pairs & bit) != 0 && beside.mode1[pair] == mode + 1u && beside.screen[pair] == screen && at[0] == mode + 1u && at[1] == screen)
+        return;                                                                     // as it was written: the usual frame
+    MASK_OFF(mask);
+    if (at[0] == 0 || ((beside.pairs & bit) != 0 && at[0] == beside.mode1[pair] && at[1] == beside.screen[pair])) {
+        at[1] = screen;                                                             // the screen first
+        at[0] = mode + 1u;                                                          // then the mode + 1
+        put = 1;
+    }
+    MASK_ON(mask);
+    if (!put) {
+        beside.pairs &= ~bit;
+        return;
+    }
+    beside.pairs |= bit;
+    beside.mode1[pair] = mode + 1u;
+    beside.screen[pair] = screen;
+}
+
+// Once a frame on the display thread, after ready_frame (in a frame with nothing else to do too): the pairs beside the
+// page up written, kept or taken back. Each unit is asked its answer ahead for the place the owner sees, as ahead_of
+// asks them, but each for itself and without touching what ahead_of keeps of its last answer.
+// A page that may be kept beside: the document its card set for the ask is the one set on the screen
+// (beside.set_document), or it set none, and its page is then the base's blank page, which the card paints over in its
+// frames and which is never released.
+static inline int beside_set_of(u32 slot, u32 ask) {
+    if (slot >= (u32)OP1F_SLOTS_MOST || ask >= (u32)ASKS_MOST) return 0;
+    const void* document = ((stand.set[slot] >> ask) & 1u) != 0 ? stand.document_of[slot][ask] : 0;
+    if (document == 0) return 1;
+    return beside.set_document[slot] == document ? 1 : 0;
+}
+
+static OP1F_APART void beside_frame(u32 mode) {
+    u32 want = 0, screens[OP1F_STAND_ENTRIES] = {0, 0, 0, 0}, slots[OP1F_STAND_ENTRIES] = {0, 0, 0, 0};
+    u32 up = fx.placed && stand.on == (u32)STAND_TOP && stand.mode == mode && state.shown == stand.slot + 1u && !top.shown ? 1u : 0u;
+    if (!up) beside.up_slot = 0;                                                    // counted again from its next placing
+    if (beside.pairs == 0 && !up) return;                                           // nothing written, nothing up: the usual frame
+    if (up && fx.held != 0 && fx.held_mode1 == mode + 1u) {
+        if (beside.up_slot != stand.slot + 1u || beside.up_document != stand.document) {   // another page up, or another document of it
+            beside.up_slot = stand.slot + 1u;
+            beside.up_document = stand.document;
+            beside.up_frames = 0;
+        }
+        if (beside.up_frames < (u32)BESIDE_SET) ++beside.up_frames;
+        else if (stand.slot < (u32)OP1F_SLOTS_MOST) beside.set_document[stand.slot] = stand.document;   // its document is set on the screen
+        Op1fStanding a;
+        u32 m = 0, screen = 0;
+        const char* name = 0;
+        if (&op1f_effects_ahead != 0 && op1f_effects_ahead(&a, &m, &screen) && m == mode) {   // the place's effect's page, or the hosted page there
+            hosted_over(&a);
+            if (head_of(a.slot, a.ask) != 0 && beside_set_of(a.slot, a.ask)) {
+                want |= 1u << pair_of(mode);
+                screens[pair_of(mode)] = screen;
+                slots[pair_of(mode)] = a.slot;
+            }
+        }
+        if (&op1f_engines_ahead != 0 && op1f_engines_ahead(&a, &m, &screen, &name) && m == mode && a.slot < (u32)OP1F_SLOTS_MOST &&
+            head_of(a.slot, a.ask) != 0 && beside_set_of(a.slot, a.ask)) {                 // its engine card's page (an engine away has no card)
+            want |= 1u << (u32)OP1F_STAND_ENGINE;
+            screens[OP1F_STAND_ENGINE] = screen;
+            slots[OP1F_STAND_ENGINE] = a.slot;
+        }
+        if (mode == (u32)DRUM_MODE && drum_answer(&a, &screen, 0) && beside_set_of(a.slot, a.ask)) {   // the drum engine's page of the drum sound
+            want |= 1u << (u32)OP1F_STAND_ENGINE;
+            screens[OP1F_STAND_ENGINE] = screen;
+            slots[OP1F_STAND_ENGINE] = a.slot;
+        }
+        if (&op1f_lfos_ahead != 0 && op1f_lfos_ahead(&a, &m, &screen) && m == mode && lfo_ask(a.slot, a.ask) && head_of(a.slot, a.ask) != 0 &&
+            beside_set_of(a.slot, a.ask)) {                                                // its LFO layer's page
+            want |= 1u << (u32)STAND_LFO;
+            screens[STAND_LFO] = screen;
+            slots[STAND_LFO] = a.slot;
+        }
+        want &= ~(1u << (fx.held - 1u));                                            // never the page up's own
+    }
+    u32 answered = 0;
+    for (u32 p = 0; p < (u32)OP1F_STAND_ENTRIES; ++p) {
+        if ((want >> p) & 1u) beside_write(p, mode, screens[p], slots[p]);
+        else answered |= beside_drop(p, mode);
+    }
+    if (answered && state.shown == 0 && stand.on == (u32)STAND_NONE) request_screen();   // the firmware's own screen back
 }
 
 // Once a frame on the display thread, after page_frame: the stand-in placed, kept, changed or closed by what the
@@ -3495,6 +3740,9 @@ static OP1F_APART void paint_name(void* canvas, u32 slot, u32 ask, u32 how, u32 
 
 // ---------------------------------------------------------------- keys and knobs
 
+// Base 80: an event's what and key as a record holds them, op1f_cards_input_now's bits 8 to 23.
+#define EVENT_OF(what, key) (((u32)(what) & 0xffu) << 8 | ((u32)(key) & 0xffu) << 16)
+
 // An event offered: first to the pack whose page is shown, then to every card with an input function in the list's
 // order, until one takes it. The slot + 1 of the pack that took it, or 0.
 // R1: what a card's input function answered, as the offer takes it: 1 taken. 0 not taken: an answer of 0, and
@@ -3506,7 +3754,10 @@ static OP1F_APART void paint_name(void* canvas, u32 slot, u32 ask, u32 how, u32 
 static inline __attribute__((always_inline)) int input_call(u32 i, const Op1fCard* card, Op1fInput* e) {
     Op1fCallKept kept;
     op1f_cards_call_in(OP1F_CALL_INPUT, i, &kept);
-    if (kept.who != 0 && kept.who <= (u32)RECORDS_MOST) records[kept.who - 1u].thread = e->thread;
+    if (kept.who != 0 && kept.who <= (u32)RECORDS_MOST) {
+        records[kept.who - 1u].thread = e->thread;
+        records[kept.who - 1u].event = EVENT_OF(e->what, e->key);                  // base 80: for op1f_cards_input_now
+    }
     int answer = card->input(e);
     op1f_cards_call_out(OP1F_CALL_INPUT, &kept);
     return answer;
@@ -3601,6 +3852,86 @@ static void event_of(Op1fInput* e, u32 what, u32 key, int turn, const u32* recor
     e->thread = what == (u32)OP1F_TURN || key < (u32)KEYS_OF_NOTES_FIRST || key > (u32)KEYS_OF_NOTES_LAST ? (u32)OP1F_KEY_THREAD : 0u;   // R1: by the key's number
 }
 
+// Base 80: a press a pack took, handed on by op1f_key_pass (module/build_b80_key_pass.cpp) from the card's input call:
+// what an answer of 0 at the press would have done, now, but for the packs, which are not offered it again: the top
+// page, T1 back to the list of packs, the LFO page's red tap and the hosted page, in op1f_input_down's order, and the
+// unit's own key-down function where none takes it. Where it went (KEY_TO_...), so that its up goes there too; 0 when
+// not from the card's input call (nothing done). The key's mark in input.held stays the taking pack's: it is told its
+// up as before. The time it takes is left out of the pack's call (the record's start moved by it, the calls inside it
+// taking nothing off the pack's), so that PERFS counts the unit's work to no pack.
+enum { KEY_TO_UNIT = 1, KEY_TO_TOP = 2, KEY_TO_OPTIONS = 3, KEY_TO_LFO = 4, KEY_TO_HOSTED = 5 };
+#if defined(OP1F_HOST)
+extern "C" void op1f_host_unit_down(int shifted, const u32* record);       // the harness's stand-ins for the unit's own
+extern "C" void op1f_host_unit_up(u32 key);                                // key-down and key-up functions
+#define UNIT_DOWN(shifted, record) op1f_host_unit_down((int)(shifted), record)
+#define UNIT_UP(key) op1f_host_unit_up(key)
+#else
+// The rooms the input stub's trampolines run the unit's key functions from (module/build_r5_input.s): called as the
+// function itself, the record (a down) or the key's number (an up) its argument. None of the stub's calls uses what
+// they answer.
+extern "C" char op1f_input_down_room[] OP1F_NAMED("op1f_input_down_room");
+extern "C" char op1f_input_shift_room[] OP1F_NAMED("op1f_input_shift_room");
+extern "C" char op1f_input_up_room[] OP1F_NAMED("op1f_input_up_room");
+typedef void (*UnitDownFn)(const u32* record);
+typedef void (*UnitUpFn)(u32 key);
+#define UNIT_DOWN(shifted, record) (((UnitDownFn)(u32)((shifted) ? op1f_input_shift_room : op1f_input_down_room))(record))
+#define UNIT_UP(key) (((UnitUpFn)(u32)op1f_input_up_room)(key))
+#endif
+
+extern "C" unsigned op1f_cards_key_hand(const Op1fCard* card, const u32* record, int shifted) OP1F_NAMED("op1f_cards_key_hand");
+extern "C" OP1F_APART unsigned op1f_cards_key_hand(const Op1fCard* card, const u32* record, int shifted) {
+    int slot = slot_of(card);
+    u32 thread = 0, event = 0, place = 0, mask, to;
+    if (slot < 0 || record == 0 || record[0] >= (u32)HELD_KEYS) return 0;
+    if (!nearest_input((u32)slot, &thread, &event, &place) || place == 0 || place > (u32)RECORDS_MOST) return 0;
+    u32 key = record[0], what = shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN;
+    u8 was = input.held[key];
+    MASK_OFF(mask);
+    records[place - 1u].aside = 1;
+    MASK_ON(mask);
+    u32 began = stamp(), busy = AUDIO_BUSY();
+    if (top_input(what, key, 0, record)) to = (u32)KEY_TO_TOP;                     // S1: the base's top page
+    else if (&op1f_options_down != 0 && op1f_options_down(key)) to = (u32)KEY_TO_OPTIONS;   // R8: T1 back to the list of packs
+    else if (&op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted)) to = (u32)KEY_TO_LFO;   // base 65: the red tap
+    else {
+        Op1fInput e;
+        event_of(&e, what, key, 0, record);
+        if (hosted_takes(&e)) to = (u32)KEY_TO_HOSTED;                              // R22: a knob's click or press under the hosted page
+        else {
+            UNIT_DOWN(shifted, record);
+            to = (u32)KEY_TO_UNIT;
+        }
+    }
+    input.held[key] = was;                                                          // the taking pack is told the up, as before
+    u32 took = stamp() - began, audio = AUDIO_BUSY() - busy;
+    MASK_OFF(mask);
+    if (records[place - 1u].who == (u32)slot + 1u) {
+        records[place - 1u].began += took;
+        records[place - 1u].busy += audio;
+    }
+    records[place - 1u].aside = 0;
+    MASK_ON(mask);
+    return to;
+}
+
+// Base 80: the up owed for a press handed on, sent where the press went. `in_up`, from op1f_input_up: what it answers
+// (0 lets the stub run the unit's own key-up function). Else, before a new down of the key: the unit's is called here.
+static OP1F_APART int owed_up(u32 key, u32 to, int in_up) {
+    if (to == (u32)KEY_TO_TOP) {
+        input.held[key] = (u8)TOP_HELD;
+        top_input(OP1F_UP, key, 0, 0);
+        return 1;
+    }
+    if (to == (u32)KEY_TO_LFO) {
+        if (&op1f_lfo_more_up != 0) op1f_lfo_more_up((int)key);
+        return 1;
+    }
+    if (to != (u32)KEY_TO_UNIT && to != (u32)KEY_TO_OPTIONS) return 1;              // the hosted page drops the up too
+    if (in_up) return 0;
+    UNIT_UP(key);
+    return 1;
+}
+
 // From our call at the two key-down functions (M2's input stub): the firmware's record, and whether it came
 // through the shifted one. Not 0: a pack took the key, and the firmware never sees it.
 extern "C" int op1f_input_down(const u32* record, int shifted) OP1F_NAMED("op1f_input_down");
@@ -3610,6 +3941,12 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
     input.last_down = key;
     input.last_down_ms = state.ms;
     count(&input.down);                                                             // M3: masked for the instant
+    if (&op1f_key_pass_owed != 0 && key < (u32)HELD_KEYS) {                        // base 80: an up still owed for a press of this
+        u32 to = op1f_key_pass_owed(key);                                           // key handed on goes first
+        if (to != 0) owed_up(key, to, 0);
+    }
+    if (&op1f_manuals_key != 0 && op1f_manuals_key(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, state.ms, top.wanted || top.shown ? 1u : 0u))
+        return 1;                                                                   // base 85: the manuals' shortcut
     if (top_input(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record)) return 1;   // S1: the base's top page
     if (&op1f_options_down != 0 && op1f_options_down(key)) return 1;               // R8 (base 32): T1 back to the list of packs
     if (!checked() || !op1f_slot_any(&state.inputs))
@@ -3617,6 +3954,7 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
     Op1fInput e;
     event_of(&e, shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record);
     u32 who = offer(&e);
+    if (&op1f_key_pass_took != 0) op1f_key_pass_took(record, shifted, who);        // base 80: the press kept for its taker to hand on, or let go
     if (who == 0) {
         if (&op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted)) return 1;   // base 65: the LFO page's red tap, its up taken there too
         if (key >= (u32)HELD_KEYS || !hosted_takes(&e)) return 0;                  // R22 (base 44): a knob's click or press under the hosted page
@@ -3635,6 +3973,8 @@ extern "C" int op1f_input_up(int key) {
     input.last_up = (u32)key;
     input.last_up_ms = state.ms;
     count(&input.up);                                                               // M3: masked for the instant
+    if (&op1f_manuals_key != 0 && op1f_manuals_key(OP1F_UP, (u32)key, state.ms, top.wanted || top.shown ? 1u : 0u))
+        return 1;                                                                   // base 85: the shortcut took its down
     if (top_input(OP1F_UP, (u32)key, 0, 0)) return 1;                               // S1: the base's top page took its down
     if ((u32)key >= (u32)HELD_KEYS || !checked())
         return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;           // base 65: the LFO page's red tap took its down
@@ -3649,6 +3989,10 @@ extern "C" int op1f_input_up(int key) {
         e.mine = input_page(&e) == who ? 1u : 0u;                                   // base 57
         input_call(who - 1, op1f_cards_2.slots[who - 1].card, &e);                    // told; what it answers does not matter (R3: inside a record)
     }
+    if (&op1f_key_pass_owed != 0) {                                                 // base 80: its taker handed the down on, so the up
+        u32 to = op1f_key_pass_owed((u32)key);                                      // goes where the down went
+        if (to != 0) return owed_up((u32)key, to, 1);
+    }
     count(&input.took_up[who - 1]);
     count(&input.taken);
     return 1;
@@ -3658,6 +4002,7 @@ extern "C" int op1f_input_up(int key) {
 extern "C" int op1f_input_turn(int knob, int turn) OP1F_NAMED("op1f_input_turn");
 extern "C" int op1f_input_turn(int knob, int turn) {
     count(&input.turns);                                                            // M3: masked for the instant
+    if (&op1f_manuals_key != 0) op1f_manuals_key(OP1F_TURN, (u32)knob, state.ms, 0u);   // base 85: a turn between shift's presses
     if (top_input(OP1F_TURN, (u32)knob, turn, 0)) return 1;                         // S1: the base's top page
     if (!checked() || !op1f_slot_any(&state.inputs))
         return &op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn) ? 1 : 0; // base 65: the LFO page's red knob
@@ -3671,6 +4016,14 @@ extern "C" int op1f_input_turn(int knob, int turn) {
     count(&input.took_turn[who - 1]);
     count(&input.taken);
     return 1;
+}
+
+// Behind base 82 (module/build_r6e_card.h, "tapes asked for by a pack"): the key downs and the turns handed in so far,
+// whoever took them: both counts are raised first thing above, before the top page and any pack's function. Two words
+// that only grow, so the sum read in between two of them only grows too. Any thread.
+extern "C" unsigned op1f_input_events(void) OP1F_NAMED("op1f_input_events");
+extern "C" unsigned op1f_input_events(void) {
+    return input.down + input.turns;
 }
 
 // ---------------------------------------------------------------- R4c: the unit's own popups over a pack's page
@@ -4258,20 +4611,55 @@ typedef void (*ReleaseFn)(void* document);
 enum { DOCUMENT_RELEASE = 0x30 / 4, RELEASES_SAID = 64 };
 static void* under_77;                                      // the document under 77 at the frame before
 static u32 releases;                                        // documents asked to release since the start
+// Open-field 315: the pair that keeps a page of `slot` beside the page up (beside_frame), OP1F_STAND_ENTRIES for none.
+static OP1F_APART u32 beside_pair_of(int slot) {
+    for (u32 p = 0; p < (u32)OP1F_STAND_ENTRIES; ++p)
+        if (((beside.pairs >> p) & 1u) != 0 && beside.slot[p] == (u32)slot) return p;
+    return (u32)OP1F_STAND_ENTRIES;
+}
+
+// A card's document asked to release; open-field 315: it no longer counts as set on the screen.
+static OP1F_APART void release_document(void* left, int slot) {
+    u32* table = *(u32**)left;
+    ((ReleaseFn)table[DOCUMENT_RELEASE])(left);
+    if (beside.set_document[slot] == left) beside.set_document[slot] = 0;
+    if (beside.up_document == left) beside.up_slot = 0;
+    ++releases;
+    if (releases <= (u32)RELEASES_SAID)
+        STOCK_LOG(3, LOG_FILE, 53, "page: the shapes of a document that left screen %u released (%u), of slot %u", (u32)PAGE_SCREEN, releases, (u32)slot);
+}
+
+// Open-field 315: the document of a page kept beside keeps its shapes when it leaves 77 (beside.kept, one a pair), so
+// that it is drawn at once if it comes back by its pair; it is released once its page is no longer kept beside,
+// unless it is under 77 again by then.
 static OP1F_APART void release_left_77() {
     u32* screens = STOCK_SCREENS();
     u32* s77 = screens != 0 ? (u32*)screens[PAGE_SCREEN] : 0;
     void* now = s77 != 0 ? (void*)s77[SCREEN_DOCUMENT] : 0;
+    for (u32 p = 0; p < (u32)OP1F_STAND_ENTRIES; ++p) {                             // open-field 315: the documents kept for the pages beside
+        void* kept = beside.kept[p];
+        if (kept == 0) continue;
+        int k = kept != now ? op1f_cards_document(kept) : -1;
+        if (k >= 0 && beside_pair_of(k) < (u32)OP1F_STAND_ENTRIES) continue;       // still kept beside
+        beside.kept[p] = 0;                                                         // back under 77 (its shapes in use), or no longer kept
+        if (k >= 0) release_document(kept, k);
+    }
     if (now == under_77) return;
     void* left = under_77;
     under_77 = now;
     int slot = left != 0 ? op1f_cards_document(left) : -1;
     if (slot < 0) return;
-    u32* table = *(u32**)left;
-    ((ReleaseFn)table[DOCUMENT_RELEASE])(left);
-    ++releases;
-    if (releases <= (u32)RELEASES_SAID)
-        STOCK_LOG(3, LOG_FILE, 53, "page: the shapes of a document that left screen %u released (%u), of slot %u", (u32)PAGE_SCREEN, releases, (u32)slot);
+    u32 pair = beside_pair_of(slot);
+    if (pair < (u32)OP1F_STAND_ENTRIES) {                                           // open-field 315: kept beside
+        void* was = beside.kept[pair];
+        if (was != 0 && was != left) {
+            int k = op1f_cards_document(was);
+            if (k >= 0) release_document(was, k);
+        }
+        beside.kept[pair] = left;
+        return;
+    }
+    release_document(left, slot);
 }
 
 // Base 61: this frame's microseconds of each card's call: its frame function's, then its late functions' added, folded
@@ -4338,7 +4726,10 @@ extern "C" void op1f_cards_frame() {
     op1f_notes_frame();
     op1f_memory_frame();                                    // R4: the memory unit's frame work, then the stages unit's
     op1f_stages_frame();
+    if (&op1f_tape_asks_hold != 0) op1f_tape_asks_hold();   // Behind base 82: the display thread stands here while a tape a pack asked for loads
     op1f_keeps_frame();                                     // R4b: the values' unit's, before any frame function
+    if (&op1f_tape_asks_frame != 0) op1f_tape_asks_frame(); // and the ask's outcome, behind the packs' `changed`
+    if (&op1f_tape_controls_frame != 0) op1f_tape_controls_frame(); // Base 87: the key loop woken while a pack's ask of the tape's controls has something to come to
     if (&op1f_options_frame != 0) op1f_options_frame();     // R8 (base 32): the options unit's, before any frame function
     if (&op1f_effects_frame != 0) op1f_effects_frame();     // R5: the effects unit's, behind the values' unit's and the memory unit's
     if (&op1f_engines_frame != 0) op1f_engines_frame();     // R6: the engines unit's, behind the effects unit's
@@ -4356,6 +4747,7 @@ extern "C" void op1f_cards_frame() {
         op1f_cards_stand_in_shown = 0;
         stand_on_screen = 0;                                                        // R4c
         if (fx.held != 0 || &op1f_effects_ahead != 0 || &op1f_engines_ahead != 0) ready_frame(RD32(CURRENT_MODE), RD32(CURRENT_SCREEN));   // R5: the entry kept ready, in such a frame too (R6: an engine's too)
+        beside_frame(RD32(CURRENT_MODE));                   // open-field 315: no page up: the pairs beside it taken back
         away_paint(RD32(CURRENT_SCREEN));                   // R6b: the base's page for an engine away, in such a frame too
         held_frame(0, 0);                                   // R6b: the loop's renders kept for after the pages, in such a frame too
         hold_frame(0, 0, 0);                                // R9 (base 33): no pack's page, nothing held
@@ -4376,6 +4768,7 @@ extern "C" void op1f_cards_frame() {
     stand_frame(now.frame, now.mode, stands, &standing);    // R3: the stand-in placed, kept or closed
     away_frame(now.frame, now.mode);                        // R4c: the page set aside back where 77 is free, or closed
     ready_frame(now.mode, now.screen);                      // R5: the entry kept ready
+    beside_frame(now.mode);                                 // open-field 315: the same place's other pages' entries beside the page up
     stand_told(now.screen);                                 // R3: its `shown`, and the word of the sequencer's notice
     shows_told(now.screen);                                 // base 57: the hosted page anywhere's `shown`
     u32 page = page_on_screen(now.screen);

@@ -1,0 +1,36 @@
+{
+  "id": "lotus",
+  "author": "JackLear",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Orchid-inspired chord sequencer: 12 harmonic sets, 6 classic voicings, 12 strum/harp/arp modes, 96-PPQN slop, and Bass/Lead Alt Engine.",
+  "repository": "https://github.com/JackLear/openfield-lotus",
+  "commit": "511c4a86c72f003bb6c6127816f3f842e8506236",
+  "path": "lotus.pack",
+  "sha256": "437e50e20c435d9240386ada1f470283bf3fb9906b8bcd040ad61809800bec2f",
+  "bytes": 82828,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 7,
+  "folders": [
+    {
+      "name": "lotus",
+      "place": "lotus"
+    }
+  ],
+  "picture": {
+    "path": "docs/img/thumb.png",
+    "sha256": "5325aeb6d98650265e3a064717f7b80560f9584b7de4de2104e94f9c2a52424d",
+    "bytes": 6863
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}

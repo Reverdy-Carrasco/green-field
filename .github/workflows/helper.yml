@@ -1,6 +1,6 @@
 # The checks of the helper for Mac and Linux (builder/open-field-helper.py), on every pull request and every change to
 # main. They need no compiler, no firmware and no unit: linux runs the tree's own tests, that helper's among them
-# (Windows skips those), and two of the page's checks; macos runs that helper's tests and nothing else.
+# (Windows skips those), and three of the page's checks; macos runs that helper's tests and nothing else.
 #
 # They are a workflow of their own, beside checks: the install page is published on the success of checks alone
 # (pages.yml), so a job here that fails or hangs never holds the page back. A green run says nothing about a unit: only
@@ -48,6 +48,9 @@ jobs:
 
       - name: The install's plan
         run: node builder/validate-install.mjs
+
+      - name: The page's connection over Bluetooth and USB, against made-up units
+        run: node builder/validate-ble.mjs
 
   # On a Mac, that helper's tests alone: they use no libusb and no unit.
   # Python 3.9, as the python3 of Apple's command line tools: the oldest an owner has there.

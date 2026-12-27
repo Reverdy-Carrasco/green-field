@@ -6,16 +6,18 @@
 // sizes and SHA-256 of real pack files: the page's own base.pack beside this file, read from its header, and our
 // packs as the listing names them (the set of OS 1.7.3's first release, and a later set of the same four). Held here:
 // every state a row can have; the eight rules (a tick is "on the unit after the change"; an update only when its
-// button is pressed; a new base brings every listed pack on the unit to the listing's file, ticked and locked; the base
-// never comes off; a pack another needs is ticked with it; 32 packs at most and no name the loader would not take; the
-// plan's order, removals first and base.pack last; the way back for one pack is to untick it), and rule 8, the pack
+// button is pressed; a new base brings each listed pack on the unit that is older than the listing's, or another file
+// of its version, to the listing's file, ticked and locked, and keeps a newer one or one of a version it can't read; the
+// base never comes off; a pack another needs is ticked with it; 32 packs at most and no name the loader would not take;
+// the plan's order, removals first and base.pack last; the way back for one pack is to untick it), and rule 8, the pack
 // files picked on the computer with the + tile. Exit 0 when every check passes.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { readListing, knownVersions } from "./catalog.mjs";
+import { readListing, knownVersions, unitManualPath as unitManualPathOf, FOLLOWED_WAIT } from "./catalog.mjs";
 import * as P from "./packs-live.mjs";
+import { pathWords } from "./door.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let passed = 0, failed = 0;
@@ -74,11 +76,11 @@ const unitFile = (name, set, id) => ({ name, size: set[id].bytes, sha256: set[id
 const n1Unit = () => [unitFile("8 tracks.pack", N1, "8 tracks"), unitFile("base.pack", N1, "base"), unitFile("fx train.pack", N1, "fx train"), unitFile("lfo.pack", N1, "lfo"),
   unitFile("list.pack", N1, "list"), unitFile("sidechain.pack", N1, "sidechain"), unitFile("wink.pack", N1, "wink"), unitFile("yoyo.pack", N1, "yoyo")];
 const pageBase = (set) => ({ sha256: set.base.sha256, size: set.base.bytes, version: set.base.version, release: set.base.release });
-function rowsFor(data, files, hello, base, extraKnown = []) {
+function rowsFor(data, files, hello, base, extraKnown = [], unitMore = {}) {
   const listing = readListing(data, OS);
   const known = knownVersions(data, OS);
   for (const [sha, v] of extraKnown) known.set(sha, v);
-  return { listing, rows: P.readRows({ listing, base, unit: { hello, files }, known }) };
+  return { listing, rows: P.readRows({ listing, base, unit: Object.assign({ hello, files }, unitMore), known }) };
 }
 const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) => r.key === key);
 
@@ -168,10 +170,11 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
 
 // ---------- 3. rule 3: a new base brings the listed packs it needs (the first release's set, a listing of the later set) ----------
 
+// a door older than build 5 (its hello says no protocol nor build): no file's header, so no version read but by a SHA-256
 {
   const data = listingOf(R2, LATER);
   const { listing, rows } = rowsFor(data, n1Unit(), { baseVersion: 17, release: "0.3" }, pageBase(R2));
-  check("every listed pack of the first set: a different file against the later listing", rows.listed.every((r) => r.state === P.STATE.different));
+  check("every listed pack of the first set: a different file against the later listing, on a door that gives no header", rows.listed.every((r) => r.state === P.STATE.different) && !rows.headers);
   const choices = P.initialChoices(rows);
   choices.ticked.delete("lfo.pack");                                                       // the owner had unticked one
   choices.updates.add("base.pack");
@@ -194,6 +197,81 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   const c3 = P.initialChoices(rows);
   const r3 = P.resolve(rows, c3, listing, pageBase(R2));
   check("rule 3 only with the base's update: nothing forced otherwise", !r3.baseComes && r3.plan.send.length === 0 && [...r3.view.values()].every((v) => v.why !== "comes with the new base"));
+  // each door, the same files of a version the page can't read: kept where the door gives headers, moved where it doesn't
+  const withBase = (hello, extraKnown = [], files = n1Unit()) => {
+    const u = rowsFor(data, files, hello, pageBase(R2), extraKnown);
+    const c = P.initialChoices(u.rows);
+    c.updates.add("base.pack");
+    return { rows: u.rows, r: P.resolve(u.rows, c, u.listing, pageBase(R2)) };
+  };
+  const keptAll = (x) => x.r.baseComes && x.r.plan.send.map((s) => s.key).join() === "base.pack" &&
+    x.rows.listed.every((y) => { const v = x.r.view.get(y.key); return v.ticked && !v.locked && v.why === "" && v.action === P.ACTION.keep && !v.forced; });
+  const movedAll = (x) => x.r.baseComes && x.rows.listed.every((y) => { const v = x.r.view.get(y.key); return v.locked && v.why === "comes with the new base" && v.action === P.ACTION.update && v.forced; });
+  const build5 = withBase({ baseVersion: 17, release: "0.3", protocol: 3, maxRemovals: 32, build: 5 });
+  check("rule 3, a door of build 5 (headers): files whose version the page can't read stay, ticked and free; the base alone goes", build5.rows.headers && keptAll(build5));
+  const build4 = withBase({ baseVersion: 17, release: "0.3", protocol: 3, maxRemovals: 32, build: 4 });
+  check("rule 3, a door of build 4 (no headers): the same files move with the new base, as before", !build4.rows.headers && movedAll(build4));
+  check("rule 3, a door with no protocol said: the same", !rows.headers && movedAll({ rows, r }));
+  // a file the page's own record knows as newer (by its SHA-256) stays on any door
+  const recorded = withBase({ baseVersion: 17, release: "0.3" }, [["cc".repeat(32), { id: "lfo", version: 10 }]],
+    n1Unit().map((f) => (f.name === "lfo.pack" ? Object.assign({}, f, { sha256: "cc".repeat(32) }) : f)));
+  check("rule 3, a door with no headers: lfo known as v10 by its SHA-256 stays, the others move", !recorded.rows.headers && row(recorded.rows, "lfo.pack").unitVersion === 10 &&
+    recorded.r.view.get("lfo.pack").action === P.ACTION.keep && !recorded.r.view.get("lfo.pack").locked && !recorded.r.view.get("lfo.pack").forced &&
+    ["8 tracks.pack", "fx train.pack", "sidechain.pack"].every((k) => recorded.r.view.get(k).forced && recorded.r.view.get(k).action === P.ACTION.update));
+}
+
+// rule 3 and a file newer than the listing's (open-field issue 274): a maker's lfo v10 on the unit, the listing's v9
+{
+  const OS_ID = 0x1AEB34D1, OTHER_OS = 0xD67577F9;
+  // a door of build 5: each file's own header, the first set's at their versions
+  const hello = { baseVersion: 17, release: "0.3", osId: OS_ID, protocol: 3, maxRemovals: 32, build: 5 };
+  const headed = () => n1Unit().map((f) => {
+    const id = f.name.replace(/\.pack$/, "");
+    return FEATURES.some(([x]) => x === id) ? Object.assign({}, f, { headerVersion: N1[id].version, headerName: id, headerOsId: OS_ID }) : f;
+  });
+  const lfoFile = (sha, header) => Object.assign({ name: "lfo.pack", size: 431000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false },
+    header ? { headerVersion: header.version, headerName: "lfo", headerOsId: header.os ?? OS_ID } : {});
+  // a listed pack that needs lfo, on the unit at v1 (by its header) while the listing has v2: the new base moves it
+  const rider = { id: "rider", author: "someone", status: "listed", categories: ["modulation"], description: "rides lfo", repository: "https://github.com/someone/rider", commit: LATER,
+    path: "rider.pack", sha256: "71".repeat(32), bytes: 5000, version: 2, firmware: OS, places: 0, needs: ["base", "lfo"], folders: [] };
+  const riderFile = { name: "rider.pack", size: 4900, sha256: "72".repeat(32), isPack: true, sizeUnknown: false, nameCut: false, headerVersion: 1, headerName: "rider", headerOsId: OS_ID };
+  // only the base's update chosen (and lfo's own, when asked)
+  const run = (lfo, updates = [], extra = []) => {
+    const { listing, rows } = rowsFor(listingOf(R2, LATER, extra), headed().map((f) => (f.name === "lfo.pack" ? lfo : f)).concat(extra.length ? [riderFile] : []), hello, pageBase(R2));
+    const choices = P.initialChoices(rows);
+    for (const k of ["base.pack", ...updates]) choices.updates.add(k);
+    const r = P.resolve(rows, choices, listing, pageBase(R2));
+    return { r, row: row(rows, "lfo.pack"), v: r.view.get("lfo.pack"), sent: P.wholePlan(r.plan).send.filter((s) => s.key === "lfo.pack") };
+  };
+  const kept = (c) => c.v.ticked && !c.v.locked && c.v.why === "" && c.v.action === P.ACTION.keep && c.sent.length === 0 && P.updateOffered(c.row);
+  const moved = (c) => c.v.ticked && c.v.locked && c.v.why === "comes with the new base" && c.v.action === P.ACTION.update &&
+    c.sent.length === 1 && c.sent[0].sha256 === R2.lfo.sha256 && c.sent[0].version === 9;
+  const newer = run(lfoFile("cc".repeat(32), { version: 10 }));
+  check("issue 274: lfo v10 by its header against the list's v9: a different file, newer", newer.row.state === P.STATE.different && newer.row.unitVersion === 10 && newer.row.offerVersion === 9 &&
+    P.stateWords(newer.row, newer.v) === "v10 on your OP-1 · the list has an older v9", P.stateWords(newer.row, newer.v));
+  check("issue 274: a new base keeps it: ticked, not locked, kept, nothing sent for it", newer.r.baseComes && kept(newer), JSON.stringify(newer.v));
+  check("issue 274: its button still goes back to the list's file", P.updateWords(newer.row).label === "go back to v9 ↓", P.updateWords(newer.row).label);
+  check("issue 274: the other listed packs, older, still move with the base, base.pack last", ["8 tracks.pack", "fx train.pack", "sidechain.pack"].every((k) => newer.r.view.get(k).why === "comes with the new base" && newer.r.view.get(k).action === P.ACTION.update) &&
+    newer.r.plan.send.length === 4 && newer.r.plan.send[3].name === "base.pack");
+  const back = run(lfoFile("cc".repeat(32), { version: 10 }), ["lfo.pack"]);
+  check("issue 274: its update asked: it goes back to the list's v9 with the base, free", back.v.action === P.ACTION.update && !back.v.locked && back.v.why === "" &&
+    back.sent.length === 1 && back.sent[0].sha256 === R2.lfo.sha256 && back.sent[0].version === 9 && back.sent[0].from === 10 && back.r.plan.send[back.r.plan.send.length - 1].name === "base.pack");
+  const unread = run(lfoFile("dd".repeat(32), null));
+  check("rule 3: a different file with no header and an unknown SHA-256 stays the same way", unread.row.state === P.STATE.different && unread.row.unitVersion === null && kept(unread) &&
+    P.updateWords(unread.row).label === "use the list's v9", JSON.stringify(unread.v));
+  check("rule 3: an older file by its header (v8) still moves with the new base", run(lfoFile("ee".repeat(32), { version: 8 })).row.state === P.STATE.update && moved(run(lfoFile("ee".repeat(32), { version: 8 }))));
+  check("rule 3: the list's version in another file (v9) still moves with the new base", moved(run(lfoFile("ff".repeat(32), { version: 9 }))));
+  const elsewhere = run(lfoFile("cc".repeat(32), { version: 10, os: OTHER_OS }));
+  check("rule 3: a file made for another OS version still moves with the new base", elsewhere.row.otherFirmware && moved(elsewhere), JSON.stringify(elsewhere.v));
+  // the view's flag for rule 3's moves (the page's update button is held only by it): on a moved pack, never on a kept
+  // one, even when rule 5 locks it, nor once its own update is pressed
+  check("rule 3's flag: on the packs the base moves, absent on the kept lfo", ["8 tracks.pack", "fx train.pack", "sidechain.pack"].every((k) => newer.r.view.get(k).forced === true) && !("forced" in newer.v) && !("forced" in back.v));
+  const ridden = run(lfoFile("cc".repeat(32), { version: 10 }), [], [rider]);
+  const riddenBack = run(lfoFile("cc".repeat(32), { version: 10 }), ["lfo.pack"], [rider]);
+  check("rule 3's flag: rider moved by the base; lfo kept, locked as rider's need, its flag absent", ridden.r.view.get("rider.pack").forced === true && ridden.r.view.get("rider.pack").action === P.ACTION.update &&
+    ridden.v.locked && ridden.v.why === "rider needs it" && ridden.v.action === P.ACTION.keep && !("forced" in ridden.v), JSON.stringify(ridden.v));
+  check("rule 3's flag: lfo's update pressed while rider needs it: an update, locked by rule 5 alone, its flag absent", riddenBack.v.action === P.ACTION.update && riddenBack.v.locked && riddenBack.v.why === "rider needs it" &&
+    !("forced" in riddenBack.v) && riddenBack.sent.length === 1 && riddenBack.sent[0].version === 9, JSON.stringify(riddenBack.v));
 }
 
 // ---------- 4. rule 5: a pack another needs; rule 6: 32 at most, no name the loader would not take ----------
@@ -398,7 +476,7 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
     path: "felt.pack", sha256: "ef".repeat(32), bytes: 30000, version: 3, firmware: OS, places: 0, needs: ["base"], folders: [{ name: "felt", place: "felt" }],
     files: [{ path: "felt.msb", sha256: MSB, bytes: 721356, to: "felt/felt.msb" }] }, more);
   const feltFile = { name: "felt.pack", size: 30000, sha256: "ef".repeat(32), isPack: true };
-  const place9 = { baseVersion: 17, release: "0.3", canPlace: true };
+  const place9 = { baseVersion: 17, release: "0.3", canPlace: true, protocol: 3, maxRemovals: 32, build: 9 };   // a door of build 9: it places files and gives headers
   const rowsWith = (files, hello, placed, base = pageBase(N1), extra = [feltEntry()]) => {
     const data = listingOf(N1, FIRST, extra);
     const listing = readListing(data, OS);
@@ -456,6 +534,34 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   const pickedFelt = { name: "felt", file: "felt.pack", version: 4, needs: [], level: null, size: 31000, sha256: "12".repeat(32), data: new Uint8Array(1), from: "felt-mine.pack" };
   const rp = P.resolve(missing.rows, P.initialChoices(missing.rows), missing.listing, pageBase(N1), [pickedFelt]);
   check("rule 8: a picked file taking felt's place brings no files for a folder", rp.plan.place.length === 0 && rp.plan.send.some((s) => s.kind === P.ACTION.picked));
+  // rule 10 with rule 3's test: a felt of its own (v4 by its header, the list's v3) keeps its folder's files as they are
+  const twoFiles = feltEntry({ files: [{ path: "felt.msb", sha256: MSB, bytes: 721356, to: "felt/felt.msb" }, { path: "keys.msb", sha256: "bc".repeat(32), bytes: 5000, to: "felt/keys.msb" }] });
+  const feltAt = (version) => ({ name: "felt.pack", size: 31000, sha256: "99".repeat(32), isPack: true, headerVersion: version, headerName: "felt", headerOsId: null });
+  const feltPlaced = [{ path: "felt/felt.msb", size: 721356, sha256: "cd".repeat(32) }, { path: "felt/keys.msb", missing: true }];
+  const ownCase = (felt, base = pageBase(N1), updates = [], hello = place9) => {
+    const { listing, rows } = rowsWith(n1Unit().concat([felt]), hello, feltPlaced, base, [twoFiles]);
+    const c = P.initialChoices(rows);
+    for (const k of updates) c.updates.add(k);
+    const r = P.resolve(rows, c, listing, base);
+    const f = row(rows, "felt.pack");
+    return { r, f, v: r.view.get("felt.pack"), placed: P.wholePlan(r.plan).place.filter((p) => p.id === "felt"), words: P.filesWords(f, r) };
+  };
+  const own = ownCase(feltAt(4));
+  check("rule 10: a felt newer than the list's, one file different and one missing: no repair, nothing said", own.f.state === P.STATE.different && own.f.unitVersion === 4 &&
+    own.f.files.map((x) => x.state).join() === "different,missing" && own.v.action === P.ACTION.keep && own.placed.length === 0 && own.words === "" && !P.planWaits(own.r), own.words);
+  const ownBase = ownCase(feltAt(4), pageBase(R2), ["base.pack"]);
+  check("rule 10: with a new base, still no repair, and the pack kept, free", ownBase.r.baseComes && ownBase.v.action === P.ACTION.keep && !ownBase.v.locked && ownBase.placed.length === 0 && ownBase.words === "" &&
+    !ownBase.r.plan.send.some((s) => s.key === "felt.pack"), ownBase.words);
+  const ownBack = ownCase(feltAt(4), pageBase(N1), ["felt.pack"]);
+  check("rule 10: its update pressed: the pack goes back to the list's v3 with both files, not as repairs", ownBack.v.action === P.ACTION.update && ownBack.r.plan.send.some((s) => s.key === "felt.pack" && s.version === 3) &&
+    ownBack.placed.map((p) => p.to).join() === "felt/felt.msb,felt/keys.msb" && ownBack.placed.every((p) => !p.repair) && ownBack.placed[0].replaces && !ownBack.placed[1].replaces);
+  const unread = ownCase({ name: "felt.pack", size: 31000, sha256: "98".repeat(32), isPack: true });
+  check("rule 10: a felt whose version the page can't read: no repair either", unread.f.unitVersion === null && unread.v.action === P.ACTION.keep && unread.placed.length === 0 && unread.words === "");
+  const unreadOld = ownCase({ name: "felt.pack", size: 31000, sha256: "98".repeat(32), isPack: true }, pageBase(N1), [], { baseVersion: 17, release: "0.3", canPlace: true });
+  check("rule 10: the same felt on a door said to give no header: repaired as before", unreadOld.v.action === P.ACTION.keep && unreadOld.placed.length === 2 && unreadOld.placed.every((p) => p.repair));
+  const older = ownCase(feltAt(2));
+  check("rule 10: the same felt at an older version (v2) still gets its repair", older.f.state === P.STATE.update && older.v.action === P.ACTION.keep && older.placed.length === 2 && older.placed.every((p) => p.repair) &&
+    older.words === "keys.msb isn't on your OP-1, and felt.msb on your OP-1 isn't the list's: your next send puts them there", older.words);
   // rule 11: a door that can't place, the page's newer base comes when its door places files (PLACE_BASE or later)
   const oldDoor = { baseVersion: 17, release: "0.3", canPlace: false };
   const placing = Object.assign(pageBase(R2), { version: P.PLACE_BASE }), notPlacing = Object.assign(pageBase(R2), { version: P.PLACE_BASE - 1 });
@@ -519,6 +625,29 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("entries whose files keep them: offered (a folder inside, 32 MiB, none at all, a name that only begins the same)", LB.offered.has("deep") && LB.offered.has("none") && LB.offered.has("near"));
   const LF = readListing(listingOf(N1, FIRST, [Object.assign({}, followedBad, { files: [{ path: "a.msb", to: "felt/a.msb", sha256: MSB }] })]), OS);
   check("a followed entry's files name a path and a place only", !LF.offered.has("fol") && LF.problems.some((p) => p.startsWith("fol")), JSON.stringify(LF.problems));
+}
+
+// ---------- a retired pack still on the unit is said (made-up entries and fingerprints) ----------
+
+{
+  const GONE = "f1".repeat(32), OLD = "f2".repeat(32);
+  const gone = { id: "gone", author: "someone", status: "retired", categories: ["tools"], description: "made up", path: "gone.pack", sha256: GONE, bytes: 3000, version: 1, firmware: OS, places: 0, needs: [], folders: [], note: "Retired. Use lfo." };
+  const moved = { id: "moved", author: "someone", status: "retired", categories: ["tools"], description: "made up: follows a branch", follow: "main", version: 1 };
+  const old = { ...gone, id: "old name", path: "old name.pack", sha256: OLD, note: undefined };
+  const renamed = { id: "new name", formerly: "old name", author: "someone", status: "listed", categories: ["tools"], description: "made up", repository: "https://github.com/someone/renamed", commit: LATER,
+    path: "new name.pack", sha256: "f3".repeat(32), bytes: 3100, version: 2, firmware: OS, places: 0, needs: [], folders: [] };
+  const data = listingOf(R2, LATER, [gone, moved, old, renamed]);
+  const made = (name, sha, more = {}) => Object.assign({ name, size: 3000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false }, more);
+  const said = (...files) => {
+    const { listing, rows } = rowsFor(data, [unitFile("base.pack", R2, "base"), ...files], { baseVersion: R2.base.version, release: R2.base.release }, pageBase(R2));
+    return P.retiredOnUnit(listing, rows).map((r) => r.id + "|" + r.note).join();
+  };
+  check("no retired pack's file on the unit: nothing said", said(made("mine.pack", "f4".repeat(32)), unitFile("wink.pack", N1, "wink")) === "");
+  check("a retired pack's file, by its fingerprint under any name: said with its note", said(made("kept.pack", GONE)) === "gone|Retired. Use lfo.");
+  check("a retired entry with no fingerprint, by its header's name or its file's: said", said(made("x.pack", "f5".repeat(32), { headerVersion: 3, headerName: "moved" })) === "moved|" && said(made("Moved.pack", "f6".repeat(32))) === "moved|");
+  check("another pack's header in a file of a retired name: nothing said", said(made("moved.pack", "f7".repeat(32), { headerVersion: 1, headerName: "mine" })) === "");
+  check("the old name of a renamed pack keeps its own words, and a name the loader leaves out is not running: nothing said",
+    said(made("old name.pack", OLD), made("gone.pack", null, { isPack: false })) === "");
 }
 
 // ---------- 8. rule 13: a pack with a new name (made-up entries and fingerprints) ----------
@@ -1075,6 +1204,781 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("rules 14 and 18: drift's beta and its beta line's two files fill a door of 3, grain waits for the next go",
     rpf.plan.send.map((s) => s.key).join() === "drift.pack" && rpf.plan.place.length === 2 && rpf.plan.place.every((p) => p.id === "drift" && p.entry === row(capF.rows, "drift.pack").entry.beta) &&
     rpf.plan.next.send.map((s) => s.key).join() === "grain.pack" && P.betaBarWords(rpf) === "2 betas" + BAR, JSON.stringify(rpf.plan.next.send.map((s) => s.key)));
+}
+
+// ---------- 11. rule 22: the files the page reads on the unit, and those a file's own header settles (made-up units) ----------
+
+{
+  const sha = (c) => c.repeat(32), kept = new Uint8Array(1), OS_ID = 0x1AEB34D1, OTHER_OS = 0xD67577F9;
+  // a stable pack with a beta line taken at load (rule 16), and a pack with a new name (rule 13), as sections 8 and 10 make them
+  const beta = { id: "drift", author: "tidewater", status: "listed", categories: ["modulation"], description: "a slow wander", repository: "https://github.com/tidewater/drift",
+    firmware: OS, needs: ["base"], folders: [], follow: "next", path: "drift.pack", version: 13, sha256: sha("d3"), bytes: 14500, places: 1, followed: true, kept, notes: [] };
+  const drift = { id: "drift", author: "tidewater", status: "listed", categories: ["modulation"], description: "a slow wander", repository: "https://github.com/tidewater/drift",
+    commit: LATER, path: "drift.pack", sha256: sha("d2"), bytes: 14336, version: 12, firmware: OS, places: 1, needs: ["base"], folders: [], beta };
+  const old = { id: "old name", author: "someone", status: "retired", categories: ["tools"], description: "made up: the old name", path: "old name.pack", sha256: sha("e1"), bytes: 3000, version: 1, firmware: OS, places: 0, needs: [], folders: [] };
+  const renamed = { id: "new name", formerly: "old name", author: "someone", status: "listed", categories: ["tools"], description: "made up: the new name", repository: "https://github.com/someone/renamed", commit: LATER,
+    path: "new name.pack", sha256: sha("e2"), bytes: 3100, version: 2, firmware: OS, places: 0, needs: [], folders: [] };
+  const data = listingOf(N1, FIRST, [drift, old, renamed]);
+  const listing = readListing(data, OS), known = knownVersions(data, OS), base = pageBase(N1);
+  const hello = { baseVersion: 17, release: "0.3", osId: OS_ID, protocol: 3, maxRemovals: 32, build: 5 };
+  // an entry of user/pk as the door's list gives it, with its header [version, pack name] as a door of build 5 reads it
+  const entry = (name, size, header = null, os = OS_ID) => Object.assign({ name, size, isPack: true, sizeUnknown: false, nameCut: false },
+    header ? { headerRead: true, version: header[0], packName: header[1], osId: os } : { headerRead: false, version: null, packName: null, osId: null });
+  const entries = () => [
+    entry("base.pack", N1.base.bytes, [17, "base"]),                 // the page's own base
+    entry("lfo.pack", N1.lfo.bytes, [8, "lfo"]),                     // a listed pack's file
+    entry("drift.pack", 14500, [13, "drift"]),                       // a beta line's file
+    entry("fx train.pack", 400000, [9, "fx train"]),                 // an older version than the listing's v10
+    entry("sidechain.pack", 104000, [7, "sidechain"]),               // the listing's v7 in another size
+    entry("8 tracks.pack", N1.lfo.bytes, [8, "lfo"]),                // a listed name whose header names another pack
+    entry("dub.pack", 9000, [1, "dub"]),                             // a pack the listing doesn't offer
+    entry("wink.pack", N1.wink.bytes, [1, "wink"]),                  // an example: not offered either
+    entry("old name.pack", 3000, [1, "old name"]),                   // rule 13's old name
+    { name: "notes.txt", size: 12, isPack: false, sizeUnknown: false, nameCut: false, headerRead: false, version: null, packName: null, osId: null }];
+  const list = { entries: entries() };
+  const names = (xs) => xs.map((x) => x.name).sort().join(",");
+  const READ = "8 tracks.pack,dub.pack,old name.pack,wink.pack";
+  const fp = P.fingerprintPlan({ list, listing, base, hello, headers: true });
+  check("rule 22: a file its header settles is not read; read are a listed name whose header names another pack, an unlisted pack, an example and an old name",
+    names(fp.read) === READ && fp.reused.length === 0, names(fp.read));
+  check("rule 22: settled and assumed: base.pack, a listed pack and a beta line, each with the page's file's SHA-256; an older version and another size assume none",
+    JSON.stringify(fp.assumed) === JSON.stringify([{ name: "base.pack", sha256: N1.base.sha256 }, { name: "lfo.pack", sha256: N1.lfo.sha256 }, { name: "drift.pack", sha256: sha("d3") }]), JSON.stringify(fp.assumed));
+  // what the door answers for the files read, and the unit's files with the assumed ones
+  const hashes = [{ name: "8 tracks.pack", size: N1.lfo.bytes, sha256: N1.lfo.sha256.toUpperCase() }, { name: "dub.pack", size: 9000, sha256: sha("aa") },
+    { name: "wink.pack", size: N1.wink.bytes, sha256: N1.wink.sha256 }, { name: "old name.pack", size: 3000, sha256: sha("e1") }];
+  const files = P.unitFiles(list, hashes, fp.assumed);
+  const file = (name) => files.find((x) => x.name === name);
+  check("rule 22: the unit's files say which SHA-256 is assumed; a settled file with no match has none",
+    ["base.pack", "lfo.pack", "drift.pack"].every((n) => file(n).shaAssumed) && file("lfo.pack").sha256 === N1.lfo.sha256 && file("drift.pack").sha256 === sha("d3") &&
+    !file("dub.pack").shaAssumed && file("dub.pack").sha256 === sha("aa") && file("8 tracks.pack").sha256 === N1.lfo.sha256 && !file("8 tracks.pack").shaAssumed &&
+    ["fx train.pack", "sidechain.pack"].every((n) => file(n).sha256 === null && !file(n).shaAssumed) && !file("notes.txt").shaAssumed && file("notes.txt").sha256 === null);
+  check("rule 22: unitFiles with no assumed ones, as before", P.unitFiles(list, hashes).every((f) => !f.shaAssumed && (f.sha256 === null || hashes.some((h) => h.name === f.name))));
+  const rows = P.readRows({ listing, base, unit: { hello, files }, known });
+  const lfoRow = row(rows, "lfo.pack"), driftRow = row(rows, "drift.pack"), fxRow = row(rows, "fx train.pack"), sideRow = row(rows, "sidechain.pack");
+  check("rule 22: an assumed match is on, the base and a listed pack", rows.base.state === P.STATE.on && lfoRow.state === P.STATE.on && lfoRow.unitVersion === 8);
+  check("rule 22: an assumed beta line's file: on, on the beta line", driftRow.state === P.STATE.on && driftRow.line === "beta" && driftRow.unitVersion === 13 && driftRow.offerVersion === 13);
+  check("rule 22: an older version, settled and not read: an update, by its header", fxRow.state === P.STATE.update && fxRow.unitVersion === 9 && fxRow.offerVersion === 10);
+  check("rule 22: the listing's version in another size, settled and not read: a different file", sideRow.state === P.STATE.different && sideRow.unitVersion === 7);
+  check("rule 22: the old name read: shown as the old name of the new pack", row(rows, "old name.pack").formerOf === "new name");
+  // every row as it was when the page read every file: the settled ones' fingerprints the page's files', or unknown ones
+  const all = hashes.concat([{ name: "base.pack", sha256: N1.base.sha256 }, { name: "lfo.pack", sha256: N1.lfo.sha256 }, { name: "drift.pack", sha256: sha("d3") },
+    { name: "fx train.pack", sha256: sha("f1") }, { name: "sidechain.pack", sha256: sha("f2") }]);
+  const before = P.readRows({ listing, base, unit: { hello, files: P.unitFiles(list, all) }, known });
+  const same = [before.base, ...before.listed, ...before.others].every((r) => { const n = row(rows, r.key); return n && n.state === r.state && n.unitVersion === r.unitVersion && n.line === r.line; });
+  check("rule 22: every row's state, version and line as when every file is read", same && rows.listed.length === before.listed.length && rows.others.length === before.others.length);
+  // a base.pack older than the page's: settled, not read, an update; and rule 3 then moves the older settled file
+  const fp2 = P.fingerprintPlan({ list, listing, base: pageBase(R2), hello, headers: true });
+  const rows2 = P.readRows({ listing, base: pageBase(R2), unit: { hello, files: P.unitFiles(list, hashes, fp2.assumed) }, known });
+  check("rule 22: a base.pack older than the page's: settled, not read, nothing assumed, an update", names(fp2.read) === READ && names(fp2.assumed) === "drift.pack,lfo.pack" &&
+    rows2.base.state === P.STATE.update && rows2.base.unit.sha256 === null);
+  const c3 = P.initialChoices(rows2); c3.updates.add("base.pack");
+  const r3 = P.resolve(rows2, c3, listing, pageBase(R2));
+  check("rule 22 with rule 3: a new base brings the older settled file to the listing's, as when it was read", r3.baseComes && r3.plan.send.some((s) => s.key === "fx train.pack") &&
+    !r3.plan.send.some((s) => s.key === "lfo.pack"), JSON.stringify(r3.plan.send.map((s) => s.key)));
+  // the same plan as from every file read: what is sent, taken off, placed, moved by the new base, left for a later go
+  const planOf = (r) => JSON.stringify({ send: r.plan.send.map((s) => [s.key, s.kind, s.version, s.sha256]), remove: r.plan.remove, place: r.plan.place.map((p) => p.to),
+    moves: [...r.view].filter(([, v]) => v.why === "comes with the new base").map(([k, v]) => [k, v.locked, v.action]).sort(), next: r.plan.next.send.map((s) => s.key), problems: r.problems });
+  const before2 = P.readRows({ listing, base: pageBase(R2), unit: { hello, files: P.unitFiles(list, all) }, known });
+  const cb = P.initialChoices(before2); cb.updates.add("base.pack");
+  const rb3 = P.resolve(before2, cb, listing, pageBase(R2));
+  check("rule 22 with rule 3: the base update's plan from the settled rows is the plan from every file read", planOf(r3) === planOf(rb3) && JSON.parse(planOf(r3)).moves.length > 0, planOf(r3) + " | " + planOf(rb3));
+  const cu = P.initialChoices(rows), cub = P.initialChoices(before);
+  cu.updates.add("fx train.pack"); cub.updates.add("fx train.pack");
+  check("rule 22: the older settled file's own update: the plan from every file read", planOf(P.resolve(rows, cu, listing, base)) === planOf(P.resolve(before, cub, listing, base)) &&
+    P.resolve(rows, cu, listing, base).plan.send.map((s) => s.key).join() === "fx train.pack");
+  // fingerprinted: a door without headers, a header not read, another firmware, a unit with no firmware said
+  const noHeaders = P.fingerprintPlan({ list, listing, base, hello, headers: false });
+  check("rule 22: a door that gives no header: every pack file read", noHeaders.read.length === 9 && noHeaders.assumed.length === 0);
+  const unread = { entries: entries().map((e) => (e.name === "lfo.pack" ? entry("lfo.pack", N1.lfo.bytes) : e)) };
+  check("rule 22: a header not read: the file read", names(P.fingerprintPlan({ list: unread, listing, base, hello, headers: true }).read) === "8 tracks.pack,dub.pack,lfo.pack,old name.pack,wink.pack");
+  const other = { entries: entries().map((e) => (e.name === "lfo.pack" ? entry("lfo.pack", N1.lfo.bytes, [8, "lfo"], OTHER_OS) : e.name === "base.pack" ? entry("base.pack", N1.base.bytes, [17, "base"], OTHER_OS) : e)) };
+  const fo = P.fingerprintPlan({ list: other, listing, base, hello, headers: true });
+  check("rule 22: a header of another firmware: the file read", names(fo.read) === "8 tracks.pack,base.pack,dub.pack,lfo.pack,old name.pack,wink.pack" && names(fo.assumed) === "drift.pack", names(fo.read));
+  check("rule 22: a unit whose firmware isn't said: every pack file read", P.fingerprintPlan({ list, listing, base, hello: { baseVersion: 17 }, headers: true }).read.length === 9);
+  const notBase = { entries: entries().map((e) => (e.name === "base.pack" ? entry("base.pack", N1.base.bytes, [17, "mine"]) : e)) };
+  check("rule 22: a base.pack whose header names another pack: read", names(P.fingerprintPlan({ list: notBase, listing, base, hello, headers: true }).read).startsWith("8 tracks.pack,base.pack,"));
+  check("rule 22: no listing and no page base: only base.pack settled, and nothing assumed", (() => { const x = P.fingerprintPlan({ list, listing: null, base: null, hello, headers: true });
+    return x.read.length === 8 && !x.read.some((e) => e.name === "base.pack") && x.assumed.length === 0; })());
+  // reuse: a fingerprint read before, taken again for the same name and size, settled or not; never an assumed one
+  const reuse = [{ name: "dub.pack", size: 9000, sha256: sha("aa") }, { name: "wink.pack", size: 1, sha256: N1.wink.sha256 }, { name: "old name.pack", size: 3000, error: "unreadable" },
+    { name: "fx train.pack", size: 400000, sha256: sha("f1") }, { name: "8 tracks.pack", size: N1.lfo.bytes, sha256: N1.lfo.sha256, shaAssumed: true }];
+  const fr = P.fingerprintPlan({ list, listing, base, hello, headers: true, reuse });
+  check("rule 22: a fingerprint read before is taken again for the same name and size, not for another size, an error or an assumed one",
+    names(fr.read) === "8 tracks.pack,old name.pack,wink.pack" && JSON.stringify(fr.reused) === JSON.stringify([{ name: "fx train.pack", size: 400000, sha256: sha("f1") }, { name: "dub.pack", size: 9000, sha256: sha("aa") }]), names(fr.read) + JSON.stringify(fr.reused));
+  const fxAgain = P.unitFiles(list, fr.reused, fr.assumed).find((f) => f.name === "fx train.pack");
+  check("rule 22: a settled file read before keeps that fingerprint, as read", fxAgain.sha256 === sha("f1") && !fxAgain.shaAssumed && names(fr.assumed) === "base.pack,drift.pack,lfo.pack");
+  // after "nothing changed": the files read last time, as the page passes them, are none read again
+  const last = files.filter((f) => f.sha256 && !f.shaAssumed).map((f) => ({ name: f.name, size: f.size, sha256: f.sha256 }));
+  const again = P.fingerprintPlan({ list, listing, base, hello, headers: true, reuse: last.concat(files.filter((f) => f.shaAssumed)) });
+  check("rule 22: read again with the files read last time: nothing read, the assumed ones assumed again", again.read.length === 0 && names(again.reused) === READ && names(again.assumed) === "base.pack,drift.pack,lfo.pack");
+  // rule 8: a picked file is the same as the unit's only by a fingerprint read
+  const pickLfo = { name: "lfo", file: "lfo.pack", version: 8, needs: ["base"], level: null, size: N1.lfo.bytes, sha256: N1.lfo.sha256, data: new Uint8Array(N1.lfo.bytes), from: "lfo.pack" };
+  const rp = P.resolve(rows, P.initialChoices(rows), listing, base, [pickLfo]);
+  const rb = P.resolve(before, P.initialChoices(before), listing, base, [pickLfo]);
+  check("rule 22 with rule 8: the listed file picked on the computer goes on over an assumed one, and not over one read as the same",
+    !rp.placed.get(pickLfo).same && rp.plan.send.some((s) => s.key === "lfo.pack" && s.kind === P.ACTION.picked) && rb.placed.get(pickLfo).same && !rb.plan.send.some((s) => s.key === "lfo.pack"));
+  // rule 8 with rule 22: a maker's test build lfo v9 (the listing's v8) on the unit, settled with no SHA-256, picked again
+  const BUILD = sha("77");
+  const test = { name: "lfo", file: "lfo.pack", version: 9, needs: ["base"], level: null, size: 5000, sha256: BUILD, data: new Uint8Array(5000), from: "lfo-build.pack" };
+  const testList = { entries: entries().map((e) => (e.name === "lfo.pack" ? entry("lfo.pack", 5000, [9, "lfo"]) : e)) };
+  const tp = P.fingerprintPlan({ list: testList, listing, base, hello, headers: true, picked: [test] });
+  check("rule 22 with rule 8: the unit's settled file a picked file of its size takes the place of is read", names(tp.read) === "8 tracks.pack,dub.pack,lfo.pack,old name.pack,wink.pack" && !names(tp.assumed).includes("lfo.pack"), names(tp.read));
+  const tpOther = P.fingerprintPlan({ list: testList, listing, base, hello, headers: true, picked: [Object.assign({}, test, { size: 5001 })] });
+  const byHeader = P.fingerprintPlan({ list: testList, listing, base, hello, headers: true, picked: [Object.assign({}, test, { file: "Lfo Test.pack" })] });
+  check("rule 22 with rule 8: a picked file of another size: the settled file not read; one whose pack the header names, any capitals: read",
+    names(tpOther.read) === READ && names(byHeader.read).includes("lfo.pack") && names(P.fingerprintPlan({ list: testList, listing, base, hello, headers: true, picked: [Object.assign({}, test, { name: "LFO", file: "x.pack" })] }).read).includes("lfo.pack"));
+  check("rule 22 with rule 8: a read fingerprint reused is not read again for a picked file", !P.fingerprintPlan({ list: testList, listing, base, hello, headers: true, picked: [test],
+    reuse: [{ name: "lfo.pack", size: 5000, sha256: BUILD }] }).read.some((e) => e.name === "lfo.pack"));
+  const tHashes = hashes.concat([{ name: "lfo.pack", size: 5000, sha256: BUILD }]);
+  const tRows = P.readRows({ listing, base, unit: { hello, files: P.unitFiles(testList, tHashes, tp.assumed) }, known });
+  const tr = P.resolve(tRows, P.initialChoices(tRows), listing, base, [test]);
+  check("rule 22 with rule 8: once read, the very same file: nothing sent", tr.placed.get(test).same && tr.plan.send.length === 0 && tr.view.get("lfo.pack").action === P.ACTION.keep);
+  // picked once the unit was read: the settled file is read then (pickedToRead), its answer put in (filesWithHashes)
+  const settled = P.unitFiles(testList, hashes, P.fingerprintPlan({ list: testList, listing, base, hello, headers: true }).assumed);
+  const sRows = P.readRows({ listing, base, unit: { hello, files: settled }, known });
+  const sr = P.resolve(sRows, P.initialChoices(sRows), listing, base, [test]);
+  check("rule 22 with rule 8: picked after the reading, unread, the file would go again", !sr.placed.get(test).same && sr.plan.send.length === 1 && row(sRows, "lfo.pack").unit.sha256 === null);
+  check("pickedToRead: the settled file of the picked size, and an assumed one; not one read, nor one of another size",
+    P.pickedToRead(settled, [test]).join() === "lfo.pack" && P.pickedToRead(files, [pickLfo]).join() === "lfo.pack" && P.pickedToRead(before.base ? P.unitFiles(list, all) : [], [pickLfo]).length === 0 &&
+    P.pickedToRead(settled, [Object.assign({}, test, { size: 5001 })]).length === 0 && P.pickedToRead(settled, []).length === 0 && P.pickedToRead(settled, [Object.assign({}, test, { file: "base.pack", name: "base", size: N1.base.bytes })]).length === 0);
+  const now = P.filesWithHashes(settled, [{ name: "lfo.pack", size: 5000, sha256: BUILD.toUpperCase() }, { name: "dub.pack", size: 1, sha256: sha("ab") }, { name: "fx train.pack", error: "unreadable" }]);
+  const nRows = P.readRows({ listing, base, unit: { hello, files: now }, known });
+  const nr = P.resolve(nRows, P.initialChoices(nRows), listing, base, [test]);
+  check("filesWithHashes: the answer read put in as read; another size or an error leaves the file as it was",
+    now.find((f) => f.name === "lfo.pack").sha256 === BUILD && !now.find((f) => f.name === "lfo.pack").shaAssumed && now.find((f) => f.name === "dub.pack").sha256 === sha("aa") &&
+    now.find((f) => f.name === "fx train.pack").sha256 === null && !now.find((f) => f.name === "fx train.pack").hashError && P.pickedToRead(now, [test]).length === 0);
+  check("rule 22 with rule 8: read once picked, the very same file: nothing sent, the rows' keys as before", nr.placed.get(test).same && nr.plan.send.length === 0 &&
+    JSON.stringify(nRows.listed.map((r) => r.key)) === JSON.stringify(sRows.listed.map((r) => r.key)));
+  // a pack still being worked on (rule 15): settled and assumed as any listed pack
+  const grain = { id: "grain", author: "hollowpine", status: "listed", stage: "beta", categories: ["synths"], description: "granular", repository: "https://github.com/hollowpine/grain",
+    follow: "beta", path: "grain.pack", sha256: sha("e4"), bytes: 38000, version: 4, firmware: OS, places: 1, needs: ["base"], folders: [], followed: true, kept, notes: [] };
+  const gData = listingOf(N1, FIRST, [grain]), gListing = readListing(gData, OS);
+  const gList = { entries: [entry("base.pack", N1.base.bytes, [17, "base"]), entry("grain.pack", 38000, [4, "grain"])] };
+  const gp = P.fingerprintPlan({ list: gList, listing: gListing, base, hello, headers: true });
+  const gRows = P.readRows({ listing: gListing, base, unit: { hello, files: P.unitFiles(gList, [], gp.assumed) }, known: knownVersions(gData, OS) });
+  check("rule 22: a staged pack's file: settled and assumed, on", gListing.staged.some((e) => e.id === "grain") && gp.read.length === 0 && JSON.stringify(gp.assumed.map((a) => [a.name, a.sha256])) === JSON.stringify([["base.pack", N1.base.sha256], ["grain.pack", sha("e4")]]) &&
+    row(gRows, "grain.pack").state === P.STATE.on && row(gRows, "grain.pack").stage);
+  // after a change that went nowhere: the fingerprints taken again only when the unit's folder is as the page read it
+  const ended = (outcome, more = {}) => ({ stage: "ended", words: "", apply: Object.assign({ asked: true, refused: null, outcome }, more) });
+  check("untouchedAfter: T2, the minute, the page's cancel", P.untouchedAfter(ended(2)) && P.untouchedAfter(ended(3)) && P.untouchedAfter(ended(4)));
+  check("untouchedAfter: not the page's own refusals, a failed send or check, the unit's refusal, a request not taken, other outcomes, a restart",
+    ![{ stage: "refused", words: "lfo.pack isn't on your OP-1 any more. Connect again to read it afresh." }, { stage: "same" }, { stage: "waiting" }, { stage: "remove" }, { stage: "stopped" },
+      { stage: "send" }, { stage: "restarting" }, { stage: "check" }, { stage: "applied", apply: { asked: true, outcome: 1 } }, { stage: "refused by the unit", apply: { asked: false, refused: { words: "" }, outcome: null } },
+      ended(0, { asked: false, notTaken: true }), ended(5), ended(6), ended(7), ended(8), ended(9), ended(10), null].some((o) => P.untouchedAfter(o)));
+}
+
+// ---------- 12. rule 23: the packs' notes files for the unit (made-up bases 84 and 85, made-up units) ----------
+
+{
+  const sha = (b) => b.repeat(32);
+  // made-up bases: the page's of version 84 or 85, and the unit's own file of either, by the version its hello says
+  const page84 = { sha256: sha("84"), size: 130000, version: 84, release: "0.55" }, page85 = { sha256: sha("85"), size: 131000, version: 85, release: "0.56" };
+  const hello = (v) => ({ baseVersion: v, release: v === 85 ? "0.56" : "0.55", canPlace: true, protocol: 3, build: 10, maxWaiting: 128, maxRemovals: 128 });
+  const unitBase = (page) => ({ name: "base.pack", size: page.size, sha256: page.sha256, isPack: true });
+  const data = listingOf(R2, LATER);
+  // each pack file with the name its header gives, as a door of build 9 or later lists it
+  const named = (f, name) => Object.assign(f, { headerName: name });
+  const unitOf = (page, more) => [unitBase(page), named(unitFile("8 tracks.pack", R2, "8 tracks"), "8 tracks"), named(unitFile("lfo.pack", N1, "lfo"), "lfo"),
+    named({ name: "dub.pack", size: 9000, sha256: sha("aa"), isPack: true }, "dub"), ...more];
+  const paths = (list) => (list || []).map((n) => n.path).join(",");
+
+  // a change of packs under base 85: the packs it adds or updates carry their notes, the others none
+  {
+    const { listing, rows } = rowsFor(data, unitOf(page85, []), hello(85), page85);
+    const c = P.initialChoices(rows);
+    c.ticked.add("fx train.pack");
+    const r = P.resolve(rows, c, listing, page85);
+    check("rule 23: base 85 on the unit, fx train added: its notes ride, no other's", paths(r.plan.notes) === "manuals/fx train.ofn" && r.counts.notes === 1 && r.plan.notes[0].id === "fx train" && r.plan.notes[0].entry.id === "fx train",
+      paths(r.plan.notes));
+    c.updates.add("lfo.pack");
+    const r2 = P.resolve(rows, c, listing, page85);
+    check("rule 23: an update carries its notes too", r2.plan.notes.map((n) => n.path).sort().join() === "manuals/fx train.ofn,manuals/lfo.ofn" && r2.counts.notes === 2, paths(r2.plan.notes));
+    // a pack taken off gets none
+    const off = P.initialChoices(rows);
+    off.ticked.delete("8 tracks.pack");
+    off.ticked.add("fx train.pack");
+    const r5 = P.resolve(rows, off, listing, page85);
+    check("rule 23: a pack that comes off gets none", paths(r5.plan.notes) === "manuals/fx train.ofn" && r5.plan.remove.includes("8 tracks.pack"));
+    const r3 = P.resolve(rows, P.initialChoices(rows), listing, page85);
+    check("rule 23: nothing changed, nothing rides", !P.planWaits(r3) && r3.plan.notes.length === 0 && r3.counts.notes === 0);
+    // a file picked on the computer: the listing doesn't know its file, so it brings none
+    const pick = { file: "fx train.pack", name: "fx train", version: 12, size: 5000, sha256: sha("cd"), needs: ["base"], data: new Uint8Array(5000) };
+    const r4 = P.resolve(rows, P.initialChoices(rows), listing, page85, [pick]);
+    check("rule 23: a picked file brings no notes", r4.plan.send.length === 1 && r4.plan.notes.length === 0);
+    check("rule 23: the quiet check goes through the listed packs on the unit (not dub)", paths(P.notesOnUnit(rows)) === "manuals/8 tracks.ofn,manuals/lfo.ofn" &&
+      P.notesLeftOutWords("lfo") === "no manual sent for lfo: it could not be read", paths(P.notesOnUnit(rows)));
+  }
+
+  // a notes file as a part of its pack's update: the quiet check's verdicts (made-up), held by readRows
+  {
+    const said = (pairs) => ({ notesSaid: new Map(pairs) });
+    // lfo's file on the unit known as its v8 (made up): a version update out
+    const at = (v, pairs, h = hello(v), page = v === 85 ? page85 : page84) => rowsFor(data, unitOf(page, []), h, page, [[N1.lfo.sha256, { id: "lfo", version: 8 }]], said(pairs));
+    const none = at(85, []);
+    const t8 = (rows) => row(rows, "8 tracks.pack");
+    check("rule 23: 8 tracks' file is the listing's, lfo's is behind (the made-up unit)", t8(none.rows).state === P.STATE.on && row(none.rows, "lfo.pack").state === P.STATE.update);
+    check("rule 23: no verdict yet: no notes update (missing is known only once the quiet check has said so)", !P.updateOffered(t8(none.rows)) && !P.notesUpdate(t8(none.rows)) &&
+      P.newsRows(none.rows).every((n) => n.key !== "8 tracks.pack"));
+    const differ = at(85, [["manuals/8 tracks.ofn", "differ"]]);
+    const r8 = t8(differ.rows);
+    check("rule 23: notes found missing or another: an update, on its tile as any pack's", r8.notesDue && P.updateOffered(r8) && P.notesUpdate(r8) && P.stateColour(r8, null) === "ochre" &&
+      JSON.stringify(P.updateWords(r8)) === JSON.stringify({ label: "update ↑", queued: "queued ↑" }));
+    const same = at(85, [["manuals/8 tracks.ofn", "same"]]);
+    check("rule 23: notes the same: no update", !P.updateOffered(t8(same.rows)) && !P.notesUpdate(t8(same.rows)));
+    // its row in what's new, and the head line's count
+    const news = P.newsRows(differ.rows);
+    const n8 = news.find((n) => n.key === "8 tracks.pack");
+    const entry8 = differ.listing.offered.get("8 tracks");
+    check("rule 23: what's new: \"manual\" where a version's change shows, and its one line", !!n8 && n8.notesOnly && n8.words === "manual" && n8.changes.length === 0 &&
+      n8.line === (unitManualPathOf(entry8) ? "Its description and manual, to read on your OP-1 itself." : "Its description, to read on your OP-1 itself.") &&
+      P.NOTES_NEWS_LINE.manual === "Its description and manual, to read on your OP-1 itself." && P.NOTES_NEWS_LINE.facts === "Its description, to read on your OP-1 itself.", JSON.stringify(n8));
+    check("rule 23: what's new's words count a notes update as an update", P.newsWords(news) === "2 packs have updates out" && P.newsWords([n8]) === "1 pack has an update out", P.newsWords(news));
+    // pressed: the change is its notes file alone
+    const c = P.initialChoices(differ.rows);
+    c.updates.add("8 tracks.pack");
+    const r = P.resolve(differ.rows, c, differ.listing, page85);
+    check("rule 23: a notes update's plan is that file alone: no pack file, the unit asks as for any change", r.plan.send.length === 0 && r.plan.remove.length === 0 && r.plan.place.length === 0 &&
+      paths(r.plan.notes) === "manuals/8 tracks.ofn" && r.plan.notes[0].alone === true && !r.plan.notes[0].fromFile && P.planWaits(r) && r.view.get("8 tracks.pack").notesOnly === true &&
+      JSON.stringify(P.changeLines(differ.rows, r)) === JSON.stringify([{ sign: "↑", text: "8 tracks manual" }]), JSON.stringify(r.plan.notes));
+    const sending = P.notesAtSending(r.plan.notes, { canPlace: true, sent: [] });
+    check("rule 23: sent, it needs no pack file of the change", paths(sending.items) === "manuals/8 tracks.ofn" && sending.leftOut.length === 0);
+    const r0 = P.resolve(differ.rows, P.initialChoices(differ.rows), differ.listing, page85);
+    check("rule 23: not pressed, nothing goes", !P.planWaits(r0) && r0.plan.notes.length === 0);
+    // a new version and notes: one update carrying both
+    const both = at(85, [["manuals/lfo.ofn", "differ"], ["manuals/8 tracks.ofn", "same"]]);
+    const cb = P.initialChoices(both.rows);
+    cb.updates.add("lfo.pack");
+    const rb = P.resolve(both.rows, cb, both.listing, page85);
+    check("rule 23: a pack with a new version and notes is one update carrying both", P.newsRows(both.rows).filter((n) => n.key === "lfo.pack").length === 1 && !P.notesUpdate(row(both.rows, "lfo.pack")) &&
+      rb.plan.send.map((s) => s.id).join() === "lfo" && paths(rb.plan.notes) === "manuals/lfo.ofn" && rb.plan.notes[0].fromFile === true, JSON.stringify(rb.plan.notes));
+    // update all: every row of what's new queued, the notes update with the version update
+    const all = at(85, [["manuals/lfo.ofn", "differ"], ["manuals/8 tracks.ofn", "differ"]]);
+    const ca = P.initialChoices(all.rows);
+    for (const n of P.newsRows(all.rows)) ca.updates.add(n.key);
+    const ra = P.resolve(all.rows, ca, all.listing, page85);
+    check("rule 23: update all queues them: lfo's file and notes, 8 tracks' notes alone", ra.plan.send.map((s) => s.id).join() === "lfo" &&
+      ra.plan.notes.map((n) => n.path).sort().join() === "manuals/8 tracks.ofn,manuals/lfo.ofn" && ra.view.get("8 tracks.pack").action === P.ACTION.update, paths(ra.plan.notes));
+    // a door of one file a change: the first go takes 8 tracks' notes, lfo with its notes waits for the next
+    const one = at(85, [["manuals/8 tracks.ofn", "differ"], ["manuals/lfo.ofn", "differ"]], Object.assign(hello(85), { maxWaiting: 1 }));
+    const co = P.initialChoices(one.rows);
+    co.updates.add("8 tracks.pack");
+    co.updates.add("lfo.pack");
+    const ro = P.resolve(one.rows, co, one.listing, page85);
+    check("rule 23 with rule 14: a notes update counts as one file of a go", ro.problems.length === 0 && ro.plan.send.length === 0 && paths(ro.plan.notes) === "manuals/8 tracks.ofn" &&
+      ro.plan.next.send.map((s) => s.id).join() === "lfo" && ro.goes === 2, JSON.stringify(P.nextRecord(ro)));
+    // removals past the door's (a made-up door of one removal a change): the notes update waits for a later go, the
+    // record keeps it as the pack's update, asked again after the restart
+    const off1 = at(85, [["manuals/8 tracks.ofn", "differ"]], Object.assign(hello(85), { maxRemovals: 1 }));
+    const cr = P.initialChoices(off1.rows);
+    cr.updates.add("8 tracks.pack");
+    cr.ticked.delete("lfo.pack");
+    cr.ticked.delete("dub.pack");
+    const rr = P.resolve(off1.rows, cr, off1.listing, page85);
+    check("rule 23 with rule 14: a notes update in a later go, kept in the record as the pack's update", rr.plan.notes.length === 0 && paths(rr.plan.next.notes) === "manuals/8 tracks.ofn" &&
+      P.nextWaits(rr.plan.next) && rr.view.get("8 tracks.pack").next === true && P.nextRecord(rr).update.includes("8 tracks") &&
+      P.changeLines(off1.rows, rr).some((l) => l.text === "8 tracks manual, right after the restart"), JSON.stringify(P.nextRecord(rr)));
+    // after the restart: the unit read again (lfo and dub off), the quiet check not run yet: the next go sends the notes
+    const after = rowsFor(data, unitOf(page85, []).filter((f) => !["lfo.pack", "dub.pack"].includes(f.name)), Object.assign(hello(85), { maxRemovals: 1 }), page85,
+      [[N1.lfo.sha256, { id: "lfo", version: 8 }]], { notesSaid: new Map() });
+    const nextGo = P.resolve(after.rows, P.nextChoices(after.rows, P.nextRecord(rr)), after.listing, page85);
+    check("rule 23 with rule 14: after the restart, with no check results yet, the next go builds and sends the recorded notes update",
+      !P.notesUpdate(row(after.rows, "8 tracks.pack")) && paths(nextGo.plan.notes) === "manuals/8 tracks.ofn" && nextGo.plan.notes[0].alone === true && nextGo.plan.send.length === 0 && P.planWaits(nextGo),
+      paths(nextGo.plan.notes));
+    // sending, a notes file that can't be built (a made-up failure): left out, nothing left to send, no update again this visit
+    {
+      const digest = (b) => createHash("sha256").update(b).digest("hex");
+      const unitNow = { hello: hello(85), files: unitOf(page85, []), notesSaid: new Map([["manuals/8 tracks.ofn", "differ"], ["manuals/lfo.ofn", "same"]]) };
+      const known = knownVersions(data, OS);
+      known.set(N1.lfo.sha256, { id: "lfo", version: 8 });
+      const rows1 = P.readRows({ listing: differ.listing, base: page85, unit: unitNow, known });
+      const c1 = P.initialChoices(rows1);
+      for (const n of P.newsRows(rows1)) if (P.notesUpdate(row(rows1, n.key))) c1.updates.add(n.key);
+      const r1 = P.resolve(rows1, c1, differ.listing, page85);
+      const named = P.notesAtSending(r1.plan.notes, { canPlace: true, sent: [] });
+      const built = await P.buildNotes(named.items, { make: async () => { throw new Error("made-up failure"); }, digest });
+      const out = P.notesFailed(unitNow.notesSaid, r1.plan, [...named.leftOut, ...built.leftOut], { sent: [], place: built.files });
+      const rows2 = P.readRows({ listing: differ.listing, base: page85, unit: unitNow, known });
+      const c2 = P.initialChoices(rows2);
+      for (const n of P.newsRows(rows2)) c2.updates.add(n.key);
+      check("rule 23 when the page sends: update all with one notes update whose build fails: nothing left to send, and no notes update offered again this visit",
+        r1.plan.send.length === 0 && paths(r1.plan.notes) === "manuals/8 tracks.ofn" && built.leftOut.length === 1 && out.empty && out.failed.join() === "manuals/8 tracks.ofn" &&
+        !P.updateOffered(row(rows2, "8 tracks.pack")) && !P.newsRows(rows2).some((n) => n.key === "8 tracks.pack") && !P.resolve(rows2, c2, differ.listing, page85).plan.notes.some((n) => n.key === "8 tracks.pack"), JSON.stringify(out));
+      // a later visit: the verdicts start afresh
+      check("rule 23: a later visit tries afresh", P.notesUpdate(row(P.readRows({ listing: differ.listing, base: page85, unit: Object.assign({}, unitNow, { notesSaid: new Map([["manuals/8 tracks.ofn", "differ"]]) }), known }), "8 tracks.pack")));
+      // several queued, one fails: the other goes, the failed one named and not offered again
+      const unit3 = { hello: hello(85), files: unitOf(page85, []), notesSaid: new Map([["manuals/8 tracks.ofn", "differ"], ["manuals/lfo.ofn", "differ"]]) };
+      const rows3 = P.readRows({ listing: differ.listing, base: page85, unit: unit3, known });
+      const c3 = P.initialChoices(rows3);
+      for (const n of P.newsRows(rows3)) c3.updates.add(n.key);
+      const r3 = P.resolve(rows3, c3, differ.listing, page85);
+      const header = (name) => { const b = new Uint8Array(96); b.set(new TextEncoder().encode("OP1FPACK"), 0); b.set(new TextEncoder().encode(name), 40); return b; };
+      const sent3 = [{ id: "lfo", name: "lfo.pack", data: header("lfo") }];
+      const named3 = P.notesAtSending(r3.plan.notes, { canPlace: true, sent: sent3 });
+      const built3 = await P.buildNotes(named3.items, { make: async (it) => { if (it.id === "8 tracks") throw new Error("made-up failure"); return new TextEncoder().encode("OFN1 made up " + it.id); }, digest });
+      const out3 = P.notesFailed(unit3.notesSaid, r3.plan, [...named3.leftOut, ...built3.leftOut], { sent: sent3, place: built3.files });
+      const rows4 = P.readRows({ listing: differ.listing, base: page85, unit: unit3, known });
+      check("rule 23 when the page sends: several queued, one fails: the others go, the failed one named and not offered again",
+        !out3.empty && out3.failed.join() === "manuals/8 tracks.ofn" && paths(built3.files) === "manuals/lfo.ofn" && built3.leftOut.map((l) => l.id).join() === "8 tracks" &&
+        !P.updateOffered(row(rows4, "8 tracks.pack")) && P.updateOffered(row(rows4, "lfo.pack")), JSON.stringify(out3));
+    }
+    // under base 84, or behind a door that can't place files: no notes update, whatever is said
+    const at84 = at(84, [["manuals/8 tracks.ofn", "differ"]]);
+    const noPlace = at(85, [["manuals/8 tracks.ofn", "differ"]], Object.assign(hello(85), { canPlace: false }));
+    check("rule 23: under base 84, or a door that can't place files, no pack has a notes update", !P.updateOffered(t8(at84.rows)) && !P.updateOffered(t8(noPlace.rows)) &&
+      !P.notesShown(hello(84)) && !P.notesShown(Object.assign(hello(85), { canPlace: false })) && !P.notesShown(null));
+    check("rule 23: a pack the listing doesn't know has none", row(differ.rows, "dub.pack").kind === "other" && !P.updateOffered(row(differ.rows, "dub.pack")) &&
+      !P.notesOnUnit(differ.rows).some((n) => n.key === "dub.pack"));
+  }
+
+  // under base 84: none
+  {
+    const { listing, rows } = rowsFor(data, unitOf(page84, []), hello(84), page84);
+    const c = P.initialChoices(rows);
+    c.ticked.add("fx train.pack");
+    c.updates.add("lfo.pack");
+    const r = P.resolve(rows, c, listing, page84);
+    check("rule 23: base 84 on the unit and the page's 84: a change of packs carries no notes", r.plan.send.length === 2 && r.plan.notes.length === 0 && r.counts.notes === 0);
+    check("rule 23: no notes under base 85, nor behind a door that can't place files", !P.notesShown(hello(84)) && !P.notesShown(Object.assign(hello(85), { canPlace: false })) && !P.notesShown(null));
+  }
+
+  // a base update from 84 to 85: the notes of every listed pack on the unit after the change, none for dub
+  {
+    const { listing, rows } = rowsFor(data, unitOf(page84, []), hello(84), page85);
+    check("the made-up unit's base 84 has an update out to 85", P.updateOffered(rows.base));
+    const c = P.initialChoices(rows);
+    c.updates.add(P.BASE);
+    c.ticked.add("fx train.pack");
+    const r = P.resolve(rows, c, listing, page85);
+    const ids = r.plan.notes.map((n) => n.id).sort().join(",");
+    check("rule 23: base 84 to 85: every listed pack on the unit after the change gets its notes (moved, added, kept), dub none",
+      r.baseComes && ids === "8 tracks,fx train,lfo" && r.counts.notes === 3 && !r.plan.notes.some((n) => n.id === "dub") && r.plan.notesLeft.length === 0, ids);
+    // the door's caps: a made-up door of 2 files in one change. The base goes first; fx train and its notes (two files)
+    // don't fit beside it and go in the second go together; 8 tracks' notes take the room left beside the base, lfo's
+    // (lfo kept as it is: a file of its own) find none and are named in notesLeft, never a problem
+    const small = rowsFor(data, unitOf(page84, []), Object.assign(hello(84), { maxWaiting: 2 }), page85);
+    const cs = P.initialChoices(small.rows);
+    cs.updates.add(P.BASE);
+    cs.ticked.add("fx train.pack");
+    const rs = P.resolve(small.rows, cs, small.listing, page85);
+    check("rule 23 with rule 14: a notes file counts against the door's files and goes in its pack's go", rs.problems.length === 0 &&
+      rs.plan.send.map((s) => s.kind).join() === "base" && paths(rs.plan.notes) === "manuals/8 tracks.ofn" && paths(rs.plan.notesLeft) === "manuals/lfo.ofn" &&
+      rs.plan.next.send.map((s) => s.id).join() === "fx train" && paths(rs.plan.next.notes) === "manuals/fx train.ofn" && rs.counts.notes === 2,
+      paths(rs.plan.notes) + " | " + paths(rs.plan.next.notes) + " | " + paths(rs.plan.notesLeft));
+  }
+
+  // the name on the unit is the one the pack file's header gives, kept exactly: from the unit's list for a file that
+  // stays, from the bytes sent for one the change sends (made-up header names that differ from the listing's ids)
+  {
+    const odd = (list) => list.map((f) => (f.name === "8 tracks.pack" ? Object.assign(f, { headerName: "8_Tracks" }) : f));
+    const { listing, rows } = rowsFor(data, odd(unitOf(page84, [])), hello(84), page85);
+    const c = P.initialChoices(rows);
+    c.updates.add(P.BASE);
+    c.ticked.add("fx train.pack");
+    const r = P.resolve(rows, c, listing, page85);
+    check("rule 23: a pack that stays: its notes file under its header's name, an underscore and capitals kept", paths(r.plan.notes.filter((n) => n.id === "8 tracks")) === "manuals/8_Tracks.ofn",
+      paths(r.plan.notes));
+    const on = P.notesOnUnit(P.readRows({ listing, base: page85, unit: { hello: hello(85), files: odd(unitOf(page85, [])), placed: [] } }));
+    check("rule 23: the quiet check asks for the header's name too", on.map((n) => n.path).sort().join() === "manuals/8_Tracks.ofn,manuals/lfo.ofn", on.map((n) => n.path).join());
+    const noHeader = P.notesOnUnit(P.readRows({ listing, base: page85, unit: { hello: hello(85), files: unitOf(page85, []).map((f) => Object.assign(f, { headerName: null })), placed: [] } }));
+    check("rule 23: a file whose header wasn't read gets no notes file (its name on the unit isn't known)", noHeader.length === 0);
+    // the pack sent: its header in its bytes
+    const header = (name) => { const b = new Uint8Array(96); b.set(new TextEncoder().encode("OP1FPACK"), 0); b.set(new TextEncoder().encode(name), 40); return b; };
+    check("packFileName: bytes 40 to 55, kept exactly", P.packFileName(header("Fx_Train")) === "Fx_Train" && P.packFileName(header("fifteen letters")) === "fifteen letters" &&
+      P.packFileName(new Uint8Array(40)) === null && P.packFileName(new Uint8Array(96)) === null);
+    const tied = r.plan.notes.filter((n) => n.id === "fx train");
+    const sending = P.notesAtSending(r.plan.notes, { canPlace: true, sent: [{ id: "fx train", data: header("Fx_Train") }] });
+    check("rule 23 when the page sends: a pack sent names its notes file by the header of its bytes",
+      tied.length === 1 && tied[0].fromFile === true && paths(sending.items.filter((n) => n.id === "fx train")) === "manuals/Fx_Train.ofn" && paths(sending.items.filter((n) => n.id === "8 tracks")) === "manuals/8_Tracks.ofn" &&
+      sending.leftOut.length === 0, JSON.stringify(sending));
+    const refused = P.notesAtSending(tied, { canPlace: true, sent: [{ id: "fx train", data: header("fx+train") }] });
+    const missing = P.notesAtSending(tied, { canPlace: true, sent: [] });
+    check("rule 23 when the page sends: a header's name the door's path rule refuses, or no pack file, gives no notes file", refused.items.length === 0 && refused.leftOut[0].id === "fx train" &&
+      missing.items.length === 0 && missing.leftOut.length === 1, JSON.stringify([refused, missing]));
+  }
+
+  // a door that can't place files: no notes planned, whatever base comes, and none sent when the client says it can't
+  {
+    const old = Object.assign(hello(84), { canPlace: false, build: 8 });
+    const { listing, rows } = rowsFor(data, unitOf(page84, []), old, page85);
+    const c = P.initialChoices(rows);
+    c.updates.add(P.BASE);
+    c.ticked.add("fx train.pack");
+    const r = P.resolve(rows, c, listing, page85);
+    check("rule 23: an older door that can't place files, base 84 to 85: no notes in the plan, so the door doesn't refuse the change",
+      r.plan.notes.length === 0 && r.plan.notesLeft.length === 0 && (r.plan.next.notes || []).length === 0 && r.counts.notes === 0 && r.plan.send.some((s) => s.kind === "base"), paths(r.plan.notes));
+    const at85 = rowsFor(data, unitOf(page85, []), Object.assign(hello(85), { canPlace: false }), page85);
+    const c85 = P.initialChoices(at85.rows);
+    c85.ticked.add("fx train.pack");
+    check("rule 23: base 85 behind a door that can't place: none either", P.resolve(at85.rows, c85, at85.listing, page85).plan.notes.length === 0);
+    const placing = P.resolve(rowsFor(data, unitOf(page84, []), hello(84), page85).rows, c, listing, page85);
+    const off = P.notesAtSending(placing.plan.notes, { canPlace: false, sent: [] });
+    check("rule 23 when the page sends: the client says it can't place, every notes file is left out", placing.plan.notes.length === 3 && off.items.length === 0 && off.leftOut.length === 3);
+  }
+
+  // a pack that fills the door's files of one change by itself: it goes without its notes file, an update afterwards
+  {
+    const one = Object.assign(hello(85), { maxWaiting: 1 });
+    const { listing, rows } = rowsFor(data, unitOf(page85, []), one, page85);
+    const c = P.initialChoices(rows);
+    c.ticked.add("fx train.pack");
+    const r = P.resolve(rows, c, listing, page85);
+    check("rule 23 with rule 14: a pack that exactly fills the door's limit goes, its notes left out (not sent for the door to refuse)",
+      r.problems.length === 0 && r.plan.send.map((s) => s.id).join() === "fx train" && r.plan.notes.length === 0 && paths(r.plan.notesLeft) === "manuals/fx train.ofn" &&
+      r.plan.next.send.length === 0 && (r.plan.next.notes || []).length === 0 && r.plan.send.length + r.plan.place.length + r.plan.notes.length <= 1,
+      JSON.stringify({ send: r.plan.send.map((s) => s.id), notes: paths(r.plan.notes), left: paths(r.plan.notesLeft), next: r.plan.next.send.map((s) => s.id) }));
+  }
+
+  // a pack whose name makes no path the door takes: no notes, the change as it was
+  {
+    const odd = { id: "odd+pack", author: "someone", status: "listed", categories: ["tools"], description: "made up", repository: "https://github.com/someone/odd", commit: LATER, path: "odd.pack",
+      sha256: sha("0d"), bytes: 3000, version: 1, firmware: OS, places: 1, needs: ["base"], folders: [] };
+    const { listing, rows } = rowsFor(listingOf(R2, LATER, [odd]), unitOf(page85, []), hello(85), page85);
+    const c = P.initialChoices(rows);
+    const k = rows.listed.find((x) => x.entry.id === "odd+pack");
+    if (k) c.ticked.add(k.key);
+    const r = P.resolve(rows, c, listing, page85);
+    check("rule 23: a name the door's path refuses gets no notes file; the pack still goes", !!k && r.plan.send.some((s) => s.id === "odd+pack") && r.plan.notes.length === 0);
+  }
+
+  // the quiet check of one pack (a made-up entry, manual, unit and record): the browser's record spares the downloads and
+  // the door while nothing changed, and does not when the manual's bytes, the description or the unit's file changed
+  {
+    const digest = (b) => createHash("sha256").update(b).digest("hex");
+    const DAY = 24 * 3600 * 1000, now = 100 * DAY;
+    const entry = { id: "made up", version: 3, author: "someone", categories: ["tools"], description: "a made-up pack", status: "listed" };
+    const item = { key: "made up.pack", id: "made up", name: "made up", path: "manuals/made up.ofn", entry };
+    const fileOf = (e, manual) => new TextEncoder().encode("OFN1 made up " + e.description + " " + (manual ? new TextDecoder().decode(manual) : "") + " ".repeat(40000));
+    const manualA = new TextEncoder().encode("# made up manual A"), manualB = new TextEncoder().encode("# made up manual B");
+    // a made-up unit: its file of `bytes` (null: none), its first answer without the hash (a file past one slice)
+    const doorOf = (bytes, log) => ({
+      size: async (path) => { log.push("size"); return bytes ? { path, size: bytes.length, sha256: null } : { path, missing: true }; },
+      whole: async (path) => { log.push("whole"); return { path, size: bytes.length, sha256: digest(bytes) }; },
+    });
+    const L = "base.pack@85|made up.pack@3", L2 = "base.pack@85|made up.pack@3|other.pack@1";
+    const run = async ({ record = null, e = entry, manual = manualA, onUnit, at = now, fail = false, list = L }) => {
+      const log = [];
+      let made = 0;
+      const got = await P.notesCheck(Object.assign({}, item, { entry: e }), { record, now: at, list, manual: async () => manual, letters: 1, layout: 1, digest, door: doorOf(onUnit, log),
+        make: async () => { made++; if (fail) throw new Error("made-up failure"); return fileOf(e, manual); } });
+      return Object.assign(got, { log: log.join(), made });
+    };
+    const fileA = fileOf(entry, manualA);
+    // a first visit: no record. The unit asked (first answer, then the whole hash of a file of the same size), the file built
+    const first = await run({ onUnit: fileA });
+    check("notesCheck: a first visit: built, held to the unit's hash: the same, the record written from the door's answer", first.verdict === "same" && first.built && first.made === 1 &&
+      first.log === "size,whole" && first.record.sha256 === digest(fileA) && first.record.onUnit === digest(fileA) && first.record.at === now && first.record.list === L, JSON.stringify(first));
+    // the record kept, the same day, the same list of packs: nothing built, not one message to the door
+    const again = await run({ record: first.record, onUnit: fileA, at: now + DAY / 2 });
+    check("notesCheck: the record's mark and a record that holds: up to date, no build, not one message to the door", again.verdict === "same" && !again.built && again.made === 0 &&
+      again.asked === 0 && again.log === "" && again.record === null, JSON.stringify(again));
+    // the manual's bytes changed: built again, and the door asked before an update is offered
+    const newManual = await run({ record: first.record, manual: manualB, onUnit: fileA, at: now + DAY / 2 });
+    check("notesCheck: the manual's bytes changed: built again; the update offered only once the door has said so", newManual.verdict === "differ" && newManual.built && newManual.asked >= 1 &&
+      newManual.log.startsWith("size") && newManual.record.sha256 === digest(fileOf(entry, manualB)) && newManual.record.onUnit === digest(fileA), JSON.stringify(newManual));
+    // the description changed: built again
+    const e2 = Object.assign({}, entry, { description: "another made-up description" });
+    const newWords = await run({ record: first.record, e: e2, onUnit: fileA, at: now + DAY / 2 });
+    check("notesCheck: the entry's description changed: built again, an update", newWords.verdict === "differ" && newWords.built && newWords.made === 1);
+    // a record that says another file is on the unit (another browser placed the page's): the door asked, and its answer kept
+    const stale = await run({ record: Object.assign({}, first.record, { onUnit: sha("ee") }), onUnit: fileA, at: now + DAY / 2 });
+    check("notesCheck: a record that says another file is there: the door asked first; it holds the page's: up to date, the record written from its answer",
+      stale.verdict === "same" && stale.asked >= 1 && stale.record && stale.record.onUnit === digest(fileA), JSON.stringify(stale));
+    // the unit's list of packs isn't the record's (another unit, or packs changed): the door asked again
+    const otherList = await run({ record: first.record, onUnit: fileA, at: now + DAY / 2, list: L2 });
+    check("notesCheck: another list of packs on the unit: held to the door again", otherList.verdict === "same" && otherList.log === "size,whole" && otherList.record.list === L2, JSON.stringify(otherList));
+    // the unit's file changed (another file of the same size), seen once the record is past its day: the door asked again
+    const other = fileA.slice();
+    other[5] = 0x58;
+    const late = await run({ record: first.record, onUnit: other, at: now + 2 * DAY });
+    check("notesCheck: past a day the unit is asked again; its file changed: built again, an update", P.NOTES_FRESH === DAY && late.verdict === "differ" && late.built &&
+      late.log === "size,whole" && late.record.onUnit === digest(other), JSON.stringify(late));
+    const lateSame = await run({ record: first.record, onUnit: fileA, at: now + 2 * DAY });
+    check("notesCheck: past a day, the same file: asked, not built", lateSame.verdict === "same" && !lateSame.built && lateSame.log === "size,whole" && lateSame.record.at === now + 2 * DAY);
+    const gone = await run({ record: first.record, onUnit: null, at: now + 2 * DAY });
+    check("notesCheck: a file lost on the unit: an update", gone.verdict === "differ" && gone.log === "size");
+    // a failed build: no verdict, so no notes update (the pack's own update is left as it was: readRows above)
+    const failed = await run({ onUnit: fileA, fail: true });
+    check("notesCheck: a build that fails gives no verdict and keeps nothing", failed.verdict === null && failed.record === null && /made-up failure/.test(failed.why), JSON.stringify(failed));
+    const noManual = await P.notesCheck(item, { now, list: L, manual: async () => { throw new Error("made-up 404"); }, digest, door: doorOf(fileA, []), make: async () => fileA });
+    check("notesCheck: a manual that can't be had gives no verdict", noManual.verdict === null && noManual.asked === 1);
+    // a first visit to a unit without the file: one message, nothing downloaded, nothing built: an update
+    let fetched = 0;
+    const lacking = await P.notesCheck(item, { now, list: L, manual: async () => { fetched++; return manualA; }, digest, door: doorOf(null, []), make: async () => fileA });
+    check("notesCheck: no file on the unit: an update after one message, nothing downloaded or built", lacking.verdict === "differ" && lacking.asked === 1 && !lacking.built && fetched === 0);
+    // the record after a change the page applied: the placed notes file is the unit's, the others carried to the list after it
+    const recs = { "made up": first.record, kept: Object.assign({}, first.record, { list: L }), elsewhere: Object.assign({}, first.record, { list: "x" }) };
+    const placed = P.notesPlacedRecords(recs, [{ path: "manuals/made up.ofn", sha256: digest(other).toUpperCase(), verdict: "installed" }, { path: "lfo/bank.bin", sha256: sha("aa"), verdict: "installed" },
+      { path: "manuals/x.ofn", sha256: sha("bb"), verdict: "not installed" }], now + 2 * DAY, { before: L, after: L2 });
+    check("notesPlacedRecords: each notes file placed and found on the unit, by its name; the page's own change carries the other records to the new list",
+      placed["made up"].onUnit === digest(other) && placed["made up"].at === now + 2 * DAY && placed["made up"].list === L2 && placed["made up"].mark === first.record.mark &&
+      placed.kept.list === L2 && placed.elsewhere.list === "x" && !("x" in placed), JSON.stringify(placed));
+    const afterPlaced = await run({ record: Object.assign({}, first.record, { onUnit: first.record.sha256, at: now + 2 * DAY, list: L2 }), onUnit: fileA, at: now + 2 * DAY + 1000, list: L2 });
+    check("notesCheck: a file the page placed itself: up to date with no message to the door", afterPlaced.verdict === "same" && afterPlaced.asked === 0 && !afterPlaced.built);
+    check("unitListMark: names and versions, any order", P.unitListMark([{ name: "B.pack", isPack: true, headerVersion: 2 }, { name: "a.pack", isPack: true, headerVersion: 1 }, { name: "x.txt", isPack: false }]) === "a.pack@1|b.pack@2");
+    // a failed check in the rows: lfo keeps its own update, 8 tracks has none
+    const { rows } = rowsFor(data, unitOf(page85, []), hello(85), page85, [], { notesSaid: new Map() });
+    check("rule 23: with no verdict, the pack's own update is as it was", P.updateOffered(row(rows, "lfo.pack")) && !P.notesUpdate(row(rows, "lfo.pack")) && !P.updateOffered(row(rows, "8 tracks.pack")));
+  }
+
+  // reading the unit asks the door nothing about notes files: a made-up unit with 20 listed packs, base 85 and base 84
+  {
+    const extra = [];
+    for (let i = 1; i <= 20; i++) extra.push({ id: "made" + i, author: "someone", status: "listed", categories: ["tools"], description: "made up", repository: "https://github.com/someone/made" + i,
+      commit: LATER, path: "made" + i + ".pack", sha256: sha(i < 10 ? "0" + i : String(i)), bytes: 2000 + i, version: 1, firmware: OS, places: 1, needs: ["base"], folders: [] });
+    const listing = readListing(listingOf(R2, LATER, extra), OS);
+    const scan = async (v) => {
+      const asked = [];
+      const list = { entries: [{ name: "base.pack", size: (v === 85 ? page85 : page84).size, isPack: true, headerRead: true, version: v, packName: "base", osId: 7 },
+        ...extra.map((e) => ({ name: e.path, size: e.bytes, isPack: true, headerRead: true, version: 1, packName: e.id, osId: 7 }))] };
+      const client = { hello: Object.assign(hello(v), { osId: 7 }), canHeader: () => true, canPlace: () => true,
+        listPacks: async () => { asked.push("list"); return list; },
+        hashPack: async (name) => { asked.push("hash " + name); return { name, size: 1, sha256: sha("ff") }; },
+        sizePlaced: async (path) => { asked.push("hash 02 " + path); return { path, missing: true }; } };
+      const got = await P.scanUnit(client, { listing, base: v === 85 ? page85 : page84 });
+      return { asked, got };
+    };
+    const at85 = await scan(85), at84 = await scan(84);
+    check("scanUnit: a connect with 20 listed packs on a base 85 unit sends exactly as many messages as on base 84, before notes existed, none about notes files",
+      at85.asked.length === at84.asked.length && at85.asked.length === 1 && !at85.asked.some((a) => a.includes("manuals/")) && at85.got.files.length === 21,
+      at85.asked.join(" | ") + " vs " + at84.asked.join(" | "));
+  }
+
+  // the quiet check's talks with the unit: one at a time, none for a check a newer reading ended, none for a unit gone
+  {
+    const q = P.quietTalks({ sleep: () => new Promise((r) => setTimeout(r, 1)) });
+    let busy = true, inTalk = 0, most = 0;
+    const said = [];
+    const talkOf = (id, name, alive = () => true) => q.talk(id, { busy: () => busy, alive }, async () => {
+      inTalk++; most = Math.max(most, inTalk);
+      await new Promise((r) => setTimeout(r, 5));
+      said.push(name);
+      inTalk--;
+      return name;
+    });
+    const first = q.begin();
+    const a = talkOf(first, "a");                      // waits while the owner's change runs
+    const second = q.begin();                          // the reading after the restart: a new check
+    const b1 = talkOf(second, "b1"), b2 = talkOf(second, "b2");
+    const gone = talkOf(second, "gone", () => false);  // a talk for a unit the page no longer holds
+    busy = false;
+    const got = await Promise.all([a, b1, b2, gone]);
+    check("quietTalks: the ended check's talk never runs, nor one for a unit gone; the others one at a time", got[0].ended === true && got[3].ended === true &&
+      got[1].value === "b1" && got[2].value === "b2" && most === 1 && said.join() === "b1,b2" && q.open === null && !q.alive(first) && q.alive(second), JSON.stringify({ got, most, said }));
+  }
+
+  // the quiet check of 59 made-up packs: the door's messages on a first visit, a repeat visit the same day, and after a
+  // pack was put on from another browser (the unit's list of packs changed); one run of first answers for all
+  {
+    const digest = (b) => createHash("sha256").update(b).digest("hex");
+    const DAY = 24 * 3600 * 1000, now = 50 * DAY;
+    const items = [];
+    for (let i = 1; i <= 59; i++) items.push({ key: "p" + i + ".pack", id: "p" + i, name: "p" + i, path: "manuals/p" + i + ".ofn",
+      entry: { id: "p" + i, version: 1, author: "someone", categories: ["tools"], description: "made up " + i, status: "listed" } });
+    const fileOf = (it) => new TextEncoder().encode("OFN1 made up " + it.id + " ".repeat(40000));
+    const opts = (onUnit, runs) => ({ now, manual: async () => null, letters: 1, layout: 1, digest, make: async (it) => fileOf(it),
+      door: {
+        sizes: async (paths) => { runs.push("sizes " + paths.length); return paths.map((p) => { const it = items.find((x) => x.path === p); return onUnit(it) ? { path: p, size: onUnit(it).length, sha256: null } : { path: p, missing: true }; }); },
+        whole: async (paths) => { runs.push("whole " + paths.length); return paths.map((p) => { const it = items.find((x) => x.path === p); return { path: p, size: onUnit(it).length, sha256: digest(onUnit(it)) }; }); },
+      } });
+    const keep = (out) => { const r = {}; for (const [it, x] of out.results) if (x.record) r[it.name] = x.record; return r; };
+    // a first visit, none of their notes on the unit
+    const runs1 = [];
+    const none = await P.notesCheckAll(items, Object.assign(opts(() => null, runs1), { records: {}, list: "L" }));
+    check("notesCheckAll: 59 packs, none of their notes on the unit, first visit: 59 messages in one run, all updates", none.asked === 59 && runs1.join() === "sizes 59" &&
+      [...none.results.values()].every((x) => x.verdict === "differ"), runs1.join());
+    // the same unit once they are on it (the page placed them: its records), a repeat visit the same day
+    const placed = P.notesPlacedRecords({}, items.map((it) => ({ path: it.path, sha256: digest(fileOf(it)), verdict: "installed" })), now - DAY / 4, { before: "L", after: "L" });
+    const first = await P.notesCheckAll(items, Object.assign(opts((it) => fileOf(it), []), { records: placed, list: "L" }));
+    const records = Object.assign({}, placed, keep(first));
+    const runs2 = [];
+    const repeat = await P.notesCheckAll(items, Object.assign(opts((it) => fileOf(it), runs2), { records, list: "L" }));
+    check("notesCheckAll: a repeat visit the same day, the same packs: not one message", repeat.asked === 0 && runs2.length === 0 && [...repeat.results.values()].every((x) => x.verdict === "same"), runs2.join());
+    // a pack put on from another browser: the list isn't the records' any more: every pack held to the door again
+    const runs3 = [];
+    const changed = await P.notesCheckAll(items, Object.assign(opts((it) => fileOf(it), runs3), { records, list: "L+1" }));
+    check("notesCheckAll: the unit's list changed: 59 first answers in one run, 59 whole hashes in one run, all the same", changed.asked === 118 && runs3.join() === "sizes 59,whole 59" &&
+      [...changed.results.values()].every((x) => x.verdict === "same"), runs3.join());
+    console.log("the quiet check, 59 packs: first visit with none on the unit " + none.asked + " messages; a repeat visit the same day " + repeat.asked + "; after another browser's change " +
+      changed.asked + " (59 first answers, 59 whole hashes, each a round trip a 16 KB slice)");
+  }
+
+  // the words: a notes file is its pack's manual, never a file; the log of a check that failed
+  {
+    const placed = [{ path: "manuals/8 tracks.ofn", id: "8 tracks", verdict: "installed", words: "on your OP-1, byte for byte" },
+      { path: "manuals/lfo.ofn", id: "lfo", verdict: "installed", words: "on your OP-1, byte for byte" },
+      { path: "manuals/dub.ofn", id: "dub", verdict: "not installed", words: "not on your OP-1" },
+      { path: "lfo/bank.bin", id: "lfo", verdict: "installed", words: "on your OP-1, byte for byte" }];
+    const lines = P.placedReport(placed, ["lfo"], (id) => id !== "dub");
+    check("placedReport: a notes update alone is its pack's line; one with its pack's file none; a failure once; a folder's file as it was",
+      JSON.stringify(lines.map((l) => [l.name, l.ok, l.words])) === JSON.stringify([["8 tracks: its manual", true, "on your OP-1"], ["dub: its description", false, "not on your OP-1"], [null, true, "on your OP-1, byte for byte"]]),
+      JSON.stringify(lines));
+    check("readingWords: a notes file read back is its pack's manual", P.readingWords("manuals/fx train.ofn") === "Reading the manual of fx train on your OP-1…" && P.readingWords("lfo.pack") === "Reading lfo.pack on your OP-1…");
+    check("the log: a check that failed is not a manual left out of a send", P.notesNotCheckedWords("lfo", "your OP-1 couldn't say") === "the manual of lfo was not checked: your OP-1 couldn't say" &&
+      P.notesLeftOutWords("lfo") === "no manual sent for lfo: it could not be read");
+  }
+
+  // the reading of the unit, counted in messages through scanUnit: a first connect with 10 listed packs on base 85, the
+  // reading right after a change that updated two of them (the check after the restart read their fingerprints), and a
+  // later plain connect after a reload; release 0.56 (before the notes went to the background) asked 10 more each time
+  {
+    const extra = [];
+    for (let i = 1; i <= 10; i++) extra.push({ id: "ten" + i, author: "someone", status: "listed", categories: ["tools"], description: "made up", repository: "https://github.com/someone/ten" + i,
+      commit: LATER, path: "ten" + i + ".pack", sha256: sha(i < 10 ? "a" + i : "b0"), bytes: 40000 + i, version: 2, firmware: OS, places: 1, needs: ["base"], folders: [] });
+    const listing = readListing(listingOf(R2, LATER, extra), OS);
+    const list = { entries: [{ name: "base.pack", size: page85.size, isPack: true, headerRead: true, version: 85, packName: "base", osId: 7 },
+      ...extra.map((e) => ({ name: e.path, size: e.bytes, isPack: true, headerRead: true, version: 2, packName: e.id, osId: 7 }))] };
+    const count = async (reuse) => {
+      let messages = 0;
+      const client = { hello: Object.assign(hello(85), { osId: 7 }), canHeader: () => true, canPlace: () => true,
+        listPacks: async () => { messages++; return list; },
+        hashPack: async (name) => { const e = list.entries.find((x) => x.name === name); messages += Math.max(1, Math.ceil(e.size / 16384)); return { name, size: e.size, sha256: sha("ff") }; },
+        sizePlaced: async (path) => { messages++; return { path, missing: true }; } };
+      const got = await P.scanUnit(client, { listing, base: page85, reuse });
+      return { messages, files: got.files };
+    };
+    const firstConnect = await count([]);
+    const afterChange = await count(extra.slice(0, 2).map((e) => ({ name: e.path, size: e.bytes, sha256: e.sha256 })));
+    const reload = await count([]);
+    const notesBefore = P.notesOnUnit(P.readRows({ listing, base: page85, unit: { hello: Object.assign(hello(85), { osId: 7 }), files: firstConnect.files, placed: [] } })).length;
+    check("scanUnit: a first connect, the reading after a change that updated two, a plain connect after a reload: one message each (the list), no pack file hashed",
+      firstConnect.messages === 1 && afterChange.messages === 1 && reload.messages === 1 && notesBefore === 10, JSON.stringify([firstConnect.messages, afterChange.messages, reload.messages, notesBefore]));
+    console.log("the reading of a unit with 10 listed packs on base 85, in messages: first connect " + firstConnect.messages + ", after a change " + afterChange.messages + ", after a reload " +
+      reload.messages + " (release 0.56 asked " + notesBefore + " more each time, a hash 02 for each pack's notes file)");
+
+    // a connect pressed before the page's own files came (its followed packs still downloading), as connectNow makes it:
+    // filesFirst waits for them with no link open, then the unit is read as a connect after them reads it; without the
+    // wait (the cause) every file was read
+    const early = async (unitList, { wait = true } = {}) => {
+      const asked = [];
+      let messages = 0, links = 0, linkBeforeFiles = false, waited = false;
+      let pageFiles = null, pageListing = null, settle;
+      const came = new Promise((r) => { settle = r; });
+      setTimeout(() => { pageFiles = {}; pageListing = listing; settle(); }, 20);
+      const client = { hello: Object.assign(hello(85), { osId: 7 }), canHeader: () => true, canPlace: () => true,
+        listPacks: async () => { messages++; asked.push("list"); return unitList; },
+        hashPack: async (name) => { const e = unitList.entries.find((x) => x.name === name); messages += Math.max(1, Math.ceil(e.size / 16384)); asked.push("hash " + name); return { name, size: e.size, sha256: sha("ee") }; },
+        sizePlaced: async (path) => { messages++; asked.push("hash 02 " + path); return { path, missing: true }; } };
+      const said = wait ? await P.filesFirst({ here: () => pageFiles !== null, came, listed: () => !!pageListing, onWait: () => { waited = true; } }) : "ready";
+      links++;
+      if (pageFiles === null) linkBeforeFiles = true;
+      const got = await P.scanUnit(client, { listing: wait ? pageListing : null, base: wait ? page85 : null });
+      return { messages, asked, files: got.files, came: said === "ready" && waited, links, linkBeforeFiles };
+    };
+    const late = async (unitList, reuse = []) => {
+      const asked = [];
+      let messages = 0;
+      const client = { hello: Object.assign(hello(85), { osId: 7 }), canHeader: () => true, canPlace: () => true,
+        listPacks: async () => { messages++; asked.push("list"); return unitList; },
+        hashPack: async (name) => { const e = unitList.entries.find((x) => x.name === name); messages += Math.max(1, Math.ceil(e.size / 16384)); asked.push("hash " + name); return { name, size: e.size, sha256: sha("ee") }; },
+        sizePlaced: async (path) => { messages++; asked.push("hash 02 " + path); return { path, missing: true }; } };
+      const got = await P.scanUnit(client, { listing, base: page85, reuse });
+      return { messages, asked, files: got.files };
+    };
+    const rowsOf = (files) => P.readRows({ listing, base: page85, unit: { hello: Object.assign(hello(85), { osId: 7 }), files, placed: [] } });
+    const shape = (rows) => JSON.stringify([rows.base.state, ...rows.listed.map((r) => [r.key, r.state, r.unitVersion, r.offerVersion, P.updateOffered(r)]), ...rows.others.map((r) => [r.key, r.state, r.unitVersion])]);
+    const e1 = await early(list), l1 = await late(list);
+    const before = await early(list, { wait: false });
+    check("scanUnit: a connect before the page's files came sends what one after them sends (10 listed packs on base 85: the list alone), the rows the same",
+      e1.came && e1.links === 1 && !e1.linkBeforeFiles && e1.messages === l1.messages && e1.messages === 1 && e1.asked.join() === l1.asked.join() && shape(rowsOf(e1.files)) === shape(rowsOf(l1.files)),
+      JSON.stringify([e1.messages, l1.messages, e1.asked, l1.asked]));
+    check("scanUnit: the cause, planned with no listing: every listed pack file read on the unit, 3 round trips each", before.messages === 1 + 10 * 3, String(before.messages));
+    // one behind the listing (ten1 at version 1, another size), one the listed file (ten2), one the listing doesn't know
+    const mixed = { entries: [...list.entries.map((e) => (e.name === "ten1.pack" ? Object.assign({}, e, { version: 1, size: 39000 }) : e)),
+      { name: "stranger.pack", size: 20000, isPack: true, headerRead: true, version: 4, packName: "stranger", osId: 7 }] };
+    const e2 = await early(mixed), l2 = await late(mixed);
+    const er = rowsOf(e2.files), lr = rowsOf(l2.files);
+    check("scanUnit, an early connect: a listed pack behind is offered its update, the listed file is not, a pack the listing doesn't know is read as before",
+      e2.asked.join() === "list,hash stranger.pack" && e2.messages === 1 + 2 && e2.asked.join() === l2.asked.join() && shape(er) === shape(lr) &&
+      P.updateOffered(row(er, "ten1.pack")) && row(er, "ten1.pack").state === P.STATE.update && row(er, "ten1.pack").unitVersion === 1 &&
+      !P.updateOffered(row(er, "ten2.pack")) && row(er, "ten2.pack").state === P.STATE.on && er.others.some((r) => r.key === "stranger.pack" && r.state === P.STATE.notListed),
+      e2.asked.join() + " " + shape(er));
+    // the reading after a restart, and after a change turned down: the fingerprints read before taken again, as before
+    const readBefore = l2.files.filter((f) => f.sha256 && !f.shaAssumed).map((f) => ({ name: f.name, size: f.size, sha256: f.sha256 }));
+    const afterTurnedDown = await late(mixed, readBefore);
+    const afterRestart = await late(mixed, extra.slice(0, 2).map((e) => ({ name: e.path, size: e.bytes, sha256: e.sha256 })));
+    check("scanUnit: after a change turned down nothing is read again (the list alone); after a restart the unknown pack alone, as before",
+      afterTurnedDown.messages === 1 && afterRestart.messages === 3 && afterRestart.asked.join() === "list,hash stranger.pack", JSON.stringify([afterTurnedDown.asked, afterRestart.asked]));
+    // the wait always ends: files that never come end it at its limit, nothing sent and no link opened; files come with
+    // no listing end it at once; files already here are not waited for; the limit is the followed packs' and 5 s
+    let opened = 0, sent = 0;
+    const connectOf = async (opts) => { const said = await P.filesFirst(opts); if (said === "ready") { opened++; sent++; } return said; };
+    const t0 = Date.now();
+    const never = await connectOf({ here: () => false, came: new Promise(() => {}), listed: () => true, wait: 30 });
+    const bare = await connectOf({ here: () => false, came: Promise.resolve(), listed: () => false, wait: 1000 });
+    let asked = false;
+    const already = await connectOf({ here: () => true, came: new Promise(() => {}), listed: () => true, onWait: () => { asked = true; } });
+    check("filesFirst: never come, the connect ends at the limit with no link and nothing sent; come with no listing, ended; come already, no wait",
+      never === "late" && bare === "no listing" && already === "ready" && !asked && opened === 1 && sent === 1 && Date.now() - t0 < 1000 &&
+      P.FILES_WAIT === FOLLOWED_WAIT + 5000, JSON.stringify([never, bare, already, opened]));
+    // the page's takeFiles settles the wait in a finally, whatever its own work throws after the files came
+    const page = readFileSync(join(here, "index.html"), "utf8");
+    check("index.html: takeFiles settles the wait in a finally; connectNow waits before any link is opened",
+      /function takeFiles\(f\) \{[^}]*try \{ takeFilesNow\(f\); \} finally \{ filesCame\(\); \}/.test(page) &&
+      page.indexOf("P.filesFirst(", page.indexOf("async function connectNow(")) < page.indexOf("midiAccess()", page.indexOf("async function connectNow(")));
+    console.log("an early connect, 10 listed packs on base 85: " + e1.messages + " message (it was " + before.messages + " with every file read); with one unknown pack " + e2.messages);
+  }
+
+  // a change that sent two notes files: found on the unit after the restart, they are settled with their marks, and the
+  // check right after asks the unit nothing about them
+  {
+    const digest = (b) => createHash("sha256").update(b).digest("hex");
+    const now = 1000000;
+    const items = ["one", "two"].map((n) => ({ key: n + ".pack", id: n, name: n, path: "manuals/" + n + ".ofn", entry: { id: n, version: 1, author: "someone", categories: ["tools"], description: "made up " + n, status: "listed" } }));
+    const fileOf = (it) => new TextEncoder().encode("OFN1 made up " + it.id + " ".repeat(40000));
+    const made = {};
+    for (const it of items) made[it.name] = { mark: await P.notesMark(it.entry, { name: it.name, manual: null, letters: 1, layout: 1, digest }), sha256: digest(fileOf(it)), size: fileOf(it).length };
+    const records = P.notesPlacedRecords({}, items.map((it) => ({ path: it.path, sha256: digest(fileOf(it)), verdict: "installed", id: it.id })), now, { before: "L", after: "L2", made });
+    const runs = [];
+    const next = await P.notesCheckAll(items, { records, now: now + 5000, list: "L2", manual: async () => null, letters: 1, layout: 1, digest, make: async (it) => fileOf(it),
+      door: { sizes: async (p) => { runs.push("sizes " + p.length); return p.map((x) => ({ path: x, missing: true })); }, whole: async (p) => { runs.push("whole " + p.length); return []; } } });
+    check("notesPlacedRecords with the change's marks: the check after the restart asks the unit nothing", next.asked === 0 && runs.length === 0 &&
+      [...next.results.values()].every((x) => x.verdict === "same") && records.one.mark === made.one.mark, runs.join());
+  }
+
+  // the words of a change with notes files: each said as its pack's manual (or description), never as a file
+  {
+    const notes = [{ path: "manuals/fx train.ofn", id: "fx train" }, { path: "manuals/lfo.ofn", id: "lfo" }, { path: "manuals/dub.ofn", id: "dub" }];
+    const hasManual = (id) => id !== "dub";
+    const lines = [
+      P.notesNamed("Sending " + pathWords("manuals/fx train.ofn"), notes, hasManual),
+      P.notesNamed("Reading manuals/lfo.ofn on your OP-1", notes, hasManual),
+      "Sending " + P.notesNamed("manuals/fx train.ofn", notes, hasManual) + ", 100%",
+      "Your OP-1 checks " + P.notesNamed("manuals/dub.ofn", notes, hasManual) + ", 63%",
+      P.notesNamed("Checking 5 of 9, manuals/lfo.ofn", notes, hasManual),
+      P.notesNamed("Changing 2 of 9, manuals/tape recall.ofn"),
+      P.readingWords("manuals/tape recall.ofn", notes, hasManual),
+      ...P.placedReport([{ path: "manuals/lfo.ofn", id: "lfo", verdict: "installed", words: "on your OP-1, byte for byte" }], [], hasManual).map((l) => l.name + " " + l.words),
+    ];
+    check("notesNamed: no progress, reading or report line of a change with notes names a file or the manuals folder",
+      lines.every((l) => !/\.ofn|manuals/.test(l)) && lines[0] === "Sending the manual of fx train" && lines[2] === "Sending the manual of fx train, 100%" && lines[3] === "Your OP-1 checks the description of dub, 63%" &&
+      lines[4] === "Checking 5 of 9, the manual of lfo" && lines[6] === "Reading the manual of tape recall on your OP-1…" && P.notesFileWords("lfo.pack") === null, JSON.stringify(lines));
+  }
+
+  // building: a file that can't be built is left out, the others go on
+  {
+    const digest = (b) => createHash("sha256").update(b).digest("hex");
+    const items = [{ key: "a.pack", id: "a", path: "manuals/a.ofn" }, { key: "b.pack", id: "b", path: "manuals/b.ofn" }, { key: "c.pack", id: "c", path: "manuals/c.ofn" }, { key: "d.pack", id: "d", path: "manuals/d.ofn" }];
+    const bytesOf = (id) => new TextEncoder().encode("OFN1 made up " + id);
+    const seen = [];
+    const built = await P.buildNotes(items, { make: async (it) => { if (it.id === "b") throw new Error("the manual could not be read"); return bytesOf(it.id); }, digest, onEach: (n, of) => seen.push(n + "/" + of) });
+    check("buildNotes: a file that fails to build is left out and named, the others built", built.files.map((f) => f.id).join() === "a,c,d" && built.leftOut.length === 1 && built.leftOut[0].id === "b" &&
+      seen.join() === "1/4,2/4,3/4,4/4" && built.files[0].sha256 === digest(bytesOf("a")));
+    // a download that never answers: that pack's notes are left out when its time is up, and the others still built
+    const started = Date.now();
+    const stalled = await P.buildNotes(items.slice(0, 2), { make: async (it) => (it.id === "a" ? new Promise(() => {}) : bytesOf(it.id)), digest, time: 60 });
+    check("buildNotes: a pack's notes past their time are left out and named, the next built; the time is 8 seconds", P.NOTES_TIME === 8000 && stalled.files.map((f) => f.id).join() === "b" &&
+      stalled.leftOut.length === 1 && stalled.leftOut[0].id === "a" && /longer than/.test(stalled.leftOut[0].why) && Date.now() - started < 2000, JSON.stringify(stalled.leftOut));
+  }
+
+  // the real notes file of a listed entry (made-up facts, no manual, no picture), as the page builds it
+  {
+    const { notesForEntry } = await import("./unit-notes.mjs");
+    const letters = JSON.parse(readFileSync(join(here, "unit-letters.json"), "utf8"));
+    const { listing } = rowsFor(data, [], hello(85), page85);
+    const entry = listing.offered.get("fx train");
+    const n = await notesForEntry(entry, { name: "fx train", letters });
+    check("notesForEntry: the path rule 23 plans, a file of OFN1", n.path === P.notesPath("fx train") && String.fromCharCode(...n.bytes.subarray(0, 4)) === "OFN1" && n.manual === null);
+  }
 }
 
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");

@@ -45,6 +45,7 @@ The tool generates an `Op1fEngine` struct:
 | --- | --- | --- |
 | `name` | `head.name` | Display name in the engine list and sound browser folder. 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, and `_` |
 | `stereo` | `head.flags` | `OP1F_ENGINE_STEREO`: engine renders two interleaved channels (see below) |
+| `input` | `head.flags` | Base 85: `OP1F_ENGINE_INPUT`, an [input engine](#an-input-engine-base-85) on the unit's amp: the live input once a block, no notes |
 | `shown` | `head.shown` | Callback invoked when the page enters or leaves the screen. May be null |
 | `cycles` | `cycles` | Maximum CPU cycles per `render` call for one voice, 1 to 40,000 |
 | `voice_bytes`, `voice_align` | `voice_bytes`, `voice_align` | Working memory per voice, 0 to 1 MiB, and alignment (power of two from 4 to 4,096) |
@@ -60,6 +61,8 @@ From base 65 an engine may declare up to 64 values beside its eight parameters (
 **List order.** The firmware sorts the engine list alphabetically, placing pack engines alongside built-in ones. In the engine list, a pack engine's row has no presets listed under it (its presets live in the sound browser; see below). Stepping sequentially from preset to preset skips any engine row without sub-entries—including built-in `fm` and `phase` as well as pack engines—so browse the engine list by name. Once selected, the patch adopts your engine's name, just like `fm`. Reopening the list on that patch highlights your engine's row.
 
 **Synth only.** Level 9 applies strictly to synth patches; drum patches use a different architecture. Starting in base 43, packs can add a [drum engine](drum-engine.md) to the drum engine list instead (riding on the drum sampler with a custom page rather than custom audio synthesis).
+
+**A label in the list (base 82).** `"label": "v-op4"` shows `v-op4` in the engine list in place of the name. The tool puts it at the end of the table (308 bytes; the label at +292). The label is what the list shows; everything else keeps the name: the saved sound or choice, other packs' lookups, the log's other lines. A label must be 1–15 characters of those the name takes. The base leaves it aside, logs a line and shows the name instead in two cases: the label is not in order, or it matches the text of another row in the same list (a stock row, another pack's name, or a label registered earlier). The pack tool refuses such a label at build time, as far as it can see: the stock rows, and the card's own asks. A table without a label, or a base before 82 (which reads only the bytes it knows), shows the name. The base knows its own rows by their number (`id`), never by the text they show. The log's registration line ends `, shown as '<label>'`. A refused label gets its own line: `engine: the label '<label>' of '<name>' of '<pack>' is left aside: ...`.
 
 ## What the unit keeps doing
 
@@ -120,7 +123,7 @@ if (!v->sounding) {                                   // nothing plucked yet: si
 
 `"cycles"` declares the worst-case CPU cycle count for one voice's `render` call, from 1 to 40,000 (`OP1F_ENGINE_CYCLES_MOST`). Because up to six voices can sound simultaneously, actual per-block CPU load can reach six times this value. Engine cycles are not counted against the level 6 stage budget, because your engine replaces a built-in engine of comparable cost.
 
-The base times every `render` call (including any interrupts serviced during the call), and from base 76 disables nothing for what it declares. **Your engine is disabled until the next reboot** only when the unit's whole sound runs out of time and your engine grew the most (eight audio blocks within 512 over 90 % of the block's time: the part whose measured cost rose the most against the blocks before goes, or the heaviest when none rose; [level 6](level-6.md#a-sound-stage)), or if any single render exceeds 120,000 cycles (`OP1F_ENGINE_OFF`). Bases 75 and earlier also disabled it when eight renders within one second exceeded both `2 × cycles` and `cycles + 20,000`. Once disabled, its patches output silence, T1 displays `switched off`, the base logs the reason, and the red box names its pack. Periodically, the base logs render count, peak cycles, average cycles, and overrun count.
+The base times every `render` call (including any interrupts serviced during the call), and from base 76 disables nothing for what it declares. **Your engine is disabled until the owner brings it back with the red knob on PERFS** (base 84 and earlier: until the next reboot) only when the unit's whole sound runs out of time and your engine grew the most (eight audio blocks within 512 over 90 % of the block's time: the part whose measured cost rose the most against the blocks before goes, or the heaviest when none rose; [level 6](level-6.md#a-sound-stage)), or if any single render exceeds 120,000 cycles (`OP1F_ENGINE_OFF`). Bases 75 and earlier also disabled it when eight renders within one second exceeded both `2 × cycles` and `cycles + 20,000`. Once disabled, its patches output silence, T1 displays `switched off`, the base logs the reason, and the red box names its pack. Periodically, the base logs render count, peak cycles, average cycles, and overrun count.
 
 **Declare from peak cycles, not average.** The first version of `pluck` declared 24,000 cycles; on hardware it averaged ~18,000 per render but peaked at 29,415, logging 245 overruns across 32 of 40 reporting periods (it was not disabled: it stayed below `2 × cycles`, the rule of bases 75 and earlier). The current recipe declares 33,000: the measured peak plus ~11% headroom, rounded up to the nearest thousand. `fold` was adjusted the same way from 16,000 to 25,000 after peaking at 22,235 cycles. Take your peak with a computer holding the unit's USB audio open: many owners play that way, and it adds 15,000 to 30,000 cycles to the peak the base logs (measured by hooligan333 on several engines and effects). Measured with the computer's audio closed, your peak comes out that much lower.
 
@@ -134,9 +137,9 @@ Tables shared across all voices (such as wavetables) do not belong in per-voice 
 
 ## Your engine's own sounds
 
-An engine can bundle up to 32 presets, each stored as a JSON file next to the recipe and identified by `name` (1 to 23 characters using the same character set as engine names, unique within the engine). The base writes them into the device's sound library at `user/synth_presets/<engine>/<sound>.json`, and **the folder appears after the next reboot**.
+An engine can bundle up to 32 presets, each stored as a JSON file next to the recipe and identified by `name` (1 to 23 characters using the same character set as engine names, unique within the engine). The base writes them into the device's sound library at `user/synth_presets/<engine>/<sound>.json`, and **the folder appears after the next reboot**. A file already there is never written over, and a folder that was there before gets only the presets it is missing (base 86; see the installation rules below).
 
-Each preset is a single JSON object matching the firmware's synth preset format, with `"type": "dsynth"`, `"knobs"` containing eight integers from `0` to `32767`, and only standard preset fields, at most 2,048 bytes in size. If `"op1f_engine"` is missing, the base inserts it with your engine's name at the top level. Here is `pluck`'s `nylon`:
+Each preset is a single JSON object matching the firmware's synth preset format, with `"type": "dsynth"`, `"knobs"` containing eight integers from `0` to `32767`, and only standard preset fields (from base 89 also [the base's own](#a-sound-with-an-effect-an-lfo-layer-or-more-values-base-89)), at most 2,048 bytes in size. If `"op1f_engine"` is missing, the base inserts it with your engine's name at the top level. Here is `pluck`'s `nylon`:
 
 ```json
 {"op1f_engine": "pluck", "adsr": [64, 9600, 0, 9000, 4000, 4800, 18432, 23909], "fx_active": false, "fx_params": [10000, 12000, 8000, 16000, 0, 0, 0, 0], "fx_type": "delay", "knobs": [14745, 23592, 18021, 6553, 13106, 1638, 0, 26213], "lfo_active": false, "lfo_params": [9280, 32606, 1296, 9200, 0, 0, 0, 0], "lfo_type": "value", "name": "nylon", "octave": 0, "synth_version": 3, "type": "dsynth"}
@@ -161,11 +164,31 @@ The firmware applies the release envelope to your engine's output after key-up, 
 
 Use `volume` to match your engine's loudness to built-in patches: `pluck`'s presets use `23909`, while the louder `fold` engine uses `4000`.
 
+### A sound with an effect, an LFO layer or more values (base 89)
+
+A sound the owner saves keeps the pack effect, the LFO layer and the [more values](more-values.md) it plays with, in members of the base's own. From base 89, a bundled preset may hold the same three members. Here is a preset that opens with a pack's effect `smear` on, in an engine `bloom` with two more values:
+
+```json
+{"op1f_engine": "bloom", "type": "dsynth", "name": "glass pad", "knobs": [16384, 20000, 9000, 16384, 16384, 16384, 16384, 16384], "adsr": [64, 8192, 32767, 9000, 4000, 4800, 18432, 23909], "fx_type": "delay", "fx_active": false, "fx_params": [6553, 9830, 13107, 16384, 0, 0, 0, 0], "lfo_type": "value", "lfo_active": false, "lfo_params": [9280, 32606, 1296, 9200, 0, 0, 0, 0], "octave": 0, "synth_version": 3, "op1f_effect": {"name": "smear", "on": 1}, "op1f_more": {"engine": {"name": "bloom", "values": [50, 0]}, "effect": {"name": "smear", "values": [12]}}}
+```
+
+| Member | Holds |
+| --- | --- |
+| `op1f_effect` | `{"name": "<effect>", "on": 1}`: a pack's effect, on (`1`) or off (`0`). `fx_type` names the stock effect it stands on (its `rides`), `fx_params` holds its four knob values, and `fx_active` is `false`. For an [effect layer](layers.md), leave `"on"` out; `fx_type`, `fx_params` and `fx_active` are then the stock effect's under it |
+| `op1f_lfo` | `{"name": "<layer>"}`: an LFO layer. `lfo_type`, `lfo_params` and `lfo_active` are the stock LFO's under it |
+| `op1f_more` | `{"engine": {"name", "values"}, "effect": {"name", "values"}}`, one part or both: the more values in your own units, in the order of the table. One part may also hold `"lfo"`, the number of the more value the sound's own LFO moves |
+
+- **The effect may be another pack's.** The base does not look the name up when it writes the preset. While that pack is away the sound plays dry, and the effect is back when the pack is, as with a sound the owner saved.
+- **What the pack tool checks.** The shape of the three members, and that `fx_active` is off under an effect with a switch. When the effect is in the same card, also that `fx_type` is the effect it stands on; and for the engine's own more values and those of an effect in the card, that there are no more of them than the table has and that each is in its range.
+- **On an older base.** A base before 89 refuses the three members. It then writes none of that engine's presets, with a line in the log, and the engine and the rest of the pack work as before. The presets are written at the first start with base 89. The pack tool adds no mark for this.
+- **Presets already on a unit are never written over.** To give an existing preset an effect, ship it under a new name.
+
 **Installation rules:**
 
-- Written once per pack version. The base tracks which version's presets it wrote in a small state file. If the user deletes a preset or folder, it is only recreated when a newer version of the pack is installed.
-- **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing. From base 48, when a pack has replaced the firmware's check that runs before a preset is added (so that the unit accepts more), the base asks that check instead: if it accepts one more, all bundled presets are installed, with no 20 spare slots kept; if not, none are.
-- Never overwrites existing files, and never writes into a folder of that name that the base did not create (treating it as the user's folder and skipping preset installation for that engine).
+- Written once per pack version. The base tracks which version's presets it wrote in a small state file. If the user deletes a preset or folder, it stays deleted at every later start, and is only recreated, once, when another version of the pack is installed.
+- **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first, and of yours only those the folder is missing; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing. From base 48, when a pack has replaced the firmware's check that runs before a preset is added (so that the unit accepts more), the base asks that check instead: if it accepts one more, all bundled presets are installed, with no 20 spare slots kept; if not, none are.
+- Never overwrites existing files.
+- **A folder of that name the base did not make** (an older pack's, or the user's), from base 86: it gets the presets it is missing, once per pack version, and is never left out of the sound browser. With nothing in it, it counts as the base's own. Bases 85 and earlier wrote nothing into such a folder.
 - The base never deletes files from disk.
 - **When the pack is taken off** (from base 53), the sound browser leaves the engine's folder out while the engine is not on the unit, as long as every preset in it is one the base wrote. Nothing is deleted or moved, the presets still count toward the 500, and the folder is back at the first start with the pack on again. A preset the user saved or copied into that folder keeps the folder in the list. The base knows its own presets by a record in `user/pf/.sounds-<engine>` (each file's name, size and CRC-32), made once a version's presets are in the folder, or at the first start with base 53 for a folder an older base wrote. When it makes that first record, the presets already in the folder that name the engine (`"op1f_engine": "<engine>"`) count as the base's too, so that the presets of an earlier version of your pack do not keep the folder listed; a preset added after that keeps it listed. A folder whose pack was taken off before base 53 stays in the list until the pack is back on once.
 
@@ -224,6 +247,27 @@ Multiple engine packs can be assigned to different synth slots simultaneously. T
 
 **Zero overhead when unused:** if no engine pack is installed and no patch references one, level 9 adds zero instructions to the audio path and logs a single startup line.
 
+## An input engine (base 85)
+
+An engine whose ask says `"input": true` is an **input engine**: it plays the live input, not notes. It rides the unit's amp engine (its catalog row `amp`) in place of `dsynth`, and the unit's amp path calls `render` once a block, whatever the keys do, with no envelope; what `render` leaves plays through the sound's effect, its LFO and anything on the slot, as the amp's sound does. Use it for a tool that works on what comes in: a channel strip for recording, a guitar amp, a vocal chain.
+
+What `render` is handed:
+
+| Field | An input engine gets |
+| --- | --- |
+| `voice` | 0, always |
+| `frames`, `rate` | 64 (`OP1F_INPUT_FRAMES`), 44,100 (`OP1F_INPUT_RATE`) |
+| `out` | the input block itself, from the source the unit's input page picks (mic, line in, USB, radio): 2 × 64 words, left and right in turn, Q1.31. Read it, then write the sound over it, every word; two channels always |
+| `step`, `velocity` | 0: there is no note |
+| `events` | `OP1F_VOICE_FRESH` when the engine was just handed the sound, else 0 |
+| `state` | `voice_bytes` of working memory, given once (not once per voice) |
+
+`cycles` is the cost of that one call a block. The engine's own sounds are `"type": "amp"` sounds. T1 shows the engine's page standing in on the unit's amp page (screen 25); the amp page turns knob words 1 to 4 (shift turns them in finer steps), so values 5 to 8 move only by the LFOs and by the pack's own page (`op1f_param_set`). The engine list and the sound list show it as any engine.
+
+The pack tool adds the mark `op1f_input_engines_1` to the card's needs, so a base before 85 (which would play the engine as a keyed engine on `dsynth`) leaves the pack out instead of playing it wrong. A sound that names an input engine whose pack is not on the unit plays as the unit's amp. When no slot rides an input engine, the base adds nothing to the amp path: TE's amp plays as before.
+
+How it works, for the record: when the unit builds an amp engine for the synth slot shown and that slot rides an input engine, the base points the unit's voice object 0 at a copy of the amp engine's table whose render is the base's; that render calls the pack's `render` for the slot that rides the engine and falls back to TE's amp render for any other slot. No firmware place is taken, so input engines from several packs coexist.
+
 ## The lines the base writes
 
 Synth slots are formatted as `synth 1`–`synth 8`. The log tag is `op1f_engines`.
@@ -242,19 +286,22 @@ Synth slots are formatted as `synth 1`–`synth 8`. The log tag is `op1f_engines
 | `engine: synth <n> rides nothing now: ...` | Engine detached: another engine was selected, a patch without it was loaded, or the firmware initialized a different engine |
 | `engine: synth <n> names '<name>', which is not on this unit: it is silent` | Saved patch references an uninstalled engine pack |
 | `engine: '<name>' this period: ...` | Periodic timing summary (rate-limited): render count, peak cycles, average cycles, and overrun count |
-| `engine: '<name>' is switched off until the next start: ...` | One render over 120,000 cycles, or (base 76) the guard chose it when the unit's sound ran out of time (bases 75 and earlier: overruns in one second) |
+| `engine: '<name>' is switched off until PERFS brings it back: ...` | One render over 120,000 cycles, or (base 76) the guard chose it when the unit's sound ran out of time (bases 75 and earlier: overruns in one second) |
 | `engine: the unit holds <n> user sound(s) of the <m> it takes, synth and drum together` | Current user preset count at boot when at least one engine is registered |
 | `engine: '<name>' writes its <n> sound(s): the unit holds ...` | Sufficient preset slots available; installing bundled presets |
 | `engine: '<name>' writes no sounds: the unit holds ...` | Warning: installing bundled presets would leave fewer than 20 spare slots; rechecked at next boot |
 | `engine: the unit holds <n> user sound(s), synth and drum together, and the check before a sound is added is a pack's` | Base 48: current user preset count at boot when a pack has replaced the firmware's check |
 | `engine: '<name>' writes its <n> sound(s): ... the check before a sound is added is a pack's, which takes more` | Base 48: that check accepts one more; installing bundled presets |
 | `engine: '<name>' writes no sounds: ... the check before a sound is added is a pack's, which takes no more` | Base 48: warning: that check refuses; rechecked at next boot |
-| `engine: '<name>' writes no sounds: ...` | Preset installation skipped for another reason (pre-existing user folder, invalid preset file, or write error) |
+| `engine: '<name>' writes no sounds: ...` | Preset installation skipped for another reason (invalid preset file, or write error) |
+| `engine: user/pf/.engines holds <n> line(s) the base cannot read, passed over: ...` | Warning: the base's list of the engines whose presets it wrote is damaged there. The other lines count (base 86; earlier bases read nothing after the first such line). An engine whose own line was lost gets its missing presets written once more |
+| `engine: user/pf/.engines could not be written (<n>): ...` | Base 86: warning: three tries failed. Tried again at the next boot; until then an engine whose folder the base has not made gets no presets, the others go on |
 | `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Preset installation complete for this pack version (`0` if all files were already present) |
 | `engine: '<name>' recorded <n> sound(s) the base wrote into synth_presets/<name>` | From base 53: the record of the presets the base wrote, made or brought up to this pack version (once per version). At the first record, `, <m> of them found there naming it` when presets already in the folder named the engine |
 | `engine: '<name>' keeps no record of the sounds the base wrote into synth_presets/<name> this start: ...` | From base 53: the record could not be written after three tries; the folder stays in the sound browser while the pack is off; tried again at the next boot |
 | `hidden: <n> folder(s) of engines taken off left out of the sound list, their <m> sound(s) still counted: <name> (<m>)` | From base 53: folders left out of the sound browser. Said after a scan of the sound folders whose result changed, so once at boot and again only when a folder goes or comes back |
 | `hidden: no folder left out of the sound list; kept in the list: <name> (...)` | From base 53: a folder of an engine taken off stays listed, and why: `holds <file>, not the base's` (a preset the base did not write), `<file> changed` (a preset edited since), or `no record`. The same list follows `; kept in the list:` on the line above |
+| `hidden: user/pf/.engines holds <n> line(s) that cannot be read, passed over: ...` | Base 86: the same list read at the scan of the sound folders; the folder of an engine whose own line was lost stays in the sound browser |
 | `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Engine's T1 page activated |
 | `page: the base's own page says '<name>' is not on this unit, for synth <n>` | Placeholder T1 page shown for an uninstalled engine |
 

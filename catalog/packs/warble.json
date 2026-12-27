@@ -1,0 +1,25 @@
+{
+  "id": "warble",
+  "author": "iofthebehodler",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "wow & flutter pitch modulation with granular speed / depth / drift controls, stereo movement and realtime visual feedback",
+  "repository": "https://github.com/iofthebehodler/warble-open-field",
+  "follow": "main",
+  "path": "warble.pack",
+  "version": 17,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "manual": {
+    "path": "manual.md"
+  },
+  "changes": {
+    "path": "changes.json"
+  }
+}

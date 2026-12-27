@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/vu_meter/picture.png"
+  },
+  "manual": {
+    "path": "packs/vu_meter/README.md"
   }
 }

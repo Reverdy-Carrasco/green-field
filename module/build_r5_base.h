@@ -167,8 +167,9 @@ extern "C" const char* op1f_memory_refusal() OP1F_NAMED("op1f_memory_refusal");
 // and one at the master (2 x OP1F_EFFECTS_MOST, 256 from base 49, 32 before) and one a run inside a pack (its 64
 // records). Each unit gives a block back before it asks another for the same holder, so the count of blocks held never
 // passes 448 (224 in bases 47 and 48); base 63: and one a drum engine that sounds (OP1F_DRUM_ENGINES_MOST, 128), 576 in
-// all. A block given back is handed out again; so the memory unit refuses for the count only when 576 are held (448 in
-// bases 49 to 62).
-enum { OP1F_MEMORY_MORE = 576 };
+// all. On-demand working memory adds one a live ticket of the packs' (OP1F_DYNAMIC_BLOCKS_MOST, 64), 640 in all, so
+// tickets never crowd out an effect, an engine or a drum engine. A block given back is handed out again; so the memory
+// unit refuses for the count only when 640 are held (576 from base 63, 448 in bases 49 to 62).
+enum { OP1F_MEMORY_MORE = 640 };
 
 #endif

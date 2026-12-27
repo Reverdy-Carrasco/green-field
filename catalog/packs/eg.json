@@ -1,0 +1,25 @@
+{
+  "id": "eg",
+  "author": "booboono1",
+  "status": "listed",
+  "categories": [
+    "modulation"
+  ],
+  "description": "An ADSR envelope as one more shape of the value LFO, poly or mono. With UFO, up to four on a sound, each with its own settings.",
+  "repository": "https://github.com/booboono1/open-field-packs",
+  "follow": "main",
+  "path": "eg.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "eg/picture.png"
+  },
+  "changes": {
+    "path": "eg/changes.json"
+  },
+  "manual": {
+    "path": "eg/manual.md"
+  }
+}

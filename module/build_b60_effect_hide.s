@@ -14,7 +14,8 @@
  *   - FP - 0x2c, the row's type, a string object on the walk's frame;
  *   - after the eight bytes the walk reads R0, R1 and the registers compiled code keeps (R4 to R7, P3 to P5, FP); it
  *     loads every other register afresh, and the walk saved its own RETS at its start.
- * The stub asks op1f_effect_hide_row(vector, type), compiled code: 0, and the stub makes the two loads as they were;
+ * The stub asks op1f_effect_hide_row(vector, type), compiled code (which asks op1f_seq_hide_row for the rows of the
+ * lists of sequencers, base 86): 0, and the stub makes the two loads as they were;
  * else a name, and the stub hands the walk 0 in R0 and the name in R1, so that the walk's own comparison passes the
  * row by. It pushes RETS, gives the compiled code its twelve bytes of argument space (SP += -12 after the push) and
  * takes them back before its pop (SP += 12), so that nothing of the walk's frame is written. The stack it takes: 16

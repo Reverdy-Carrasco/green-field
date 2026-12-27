@@ -1,4 +1,13 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 79: three names for the tapes unit's op1f_tape_place (module/build_b79_tapes.cpp), at this file's end: whether a
+// key is one of a card's own kept with the tape (op1f_keeps_tape_key), whether a tape load waits to be told
+// (op1f_keeps_tape_untold), and a value of a tape's file read whole as op1f_value_get gives a value's text
+// (op1f_keeps_value_text). And the place the tape's held values belong to: the hook after the firmware's tape load reads
+// the loaded tape's place (the word 0x848cfcec), and put_in records it with the load's values, in the same mask
+// (op1f_keeps_tape_held answers it), so that a call between the word's move and the hook is told apart; the place is
+// forgotten whenever the word is seen at -1 (no tape open: a tape closed, the next not yet open), at each frame and in
+// that call, so that a tape opened next at the same place is not taken for the closed one. Nothing else changes.
+//
 // Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the more unit, module/build_b64_more.h). A fourth
 // name of the base's own, op1f_more (BASE_MORE), kept as the other three are: never a pack's key, taken from a synth or
 // drum sound's file and written into it, kept in the store for each slot and the master's in the store alone, listed
@@ -244,12 +253,25 @@ typedef void* (*SaverFn)();
 typedef void (*NotifyFn)(void* saver);
 typedef void (*PutFn)(void* record, int slot, void* json, int flag);   // R6b: a slot's put (its answer is not read)
 typedef int (*SoundCheckFn)(void* json, int kind, int word);           // base 74: the check of a sound taken in
+typedef int (*FileTextFn)(const char* path, void* text);               // base 79: a file's bytes into a firmware string
+typedef void (*ReaderFn)(void* reader);                                // base 79: the plain reader's reader, made and ended
 
 #ifdef OP1F_HOST
 #include "mock_keeps_r6b.h"                            // the PC's stand-ins: base 28's (for tests this tree does not hold) and the two puts (R6b)
 #ifndef STOCK_SOUND_CHECK                              // base 74: a harness that does not model the check of a sound taken in: a refusal
 static int b74_none_sound_check(void* json, int kind, int word) { (void)json; (void)kind; (void)word; return -1; }
 #define STOCK_SOUND_CHECK b74_none_sound_check
+#endif
+#ifndef TAPE_PLACE_WORD                                // base 79: a harness that does not model the loaded tape's place: place 0
+static volatile i32 b79_none_tape_place;
+#define TAPE_PLACE_WORD b79_none_tape_place
+#endif
+#ifndef STOCK_FILE_TEXT                                // base 79: a harness that does not model the set's parts: no file read
+static int b79_none_file_text(const char* path, void* text) { (void)path; (void)text; return 0; }
+static void b79_none_reader(void* reader) { (void)reader; }
+#define STOCK_FILE_TEXT b79_none_file_text
+#define STOCK_JSON_READER_MAKE b79_none_reader
+#define STOCK_JSON_READER_END b79_none_reader
 #endif
 #define MASK_OFF(mask) ((void)((mask) = mock_mask()))
 #define MASK_ON(mask) mock_unmask(mask)
@@ -272,6 +294,12 @@ static inline u32 cycles_now() { return mock_cycles(); }
 #define STOCK_JSON_CSTRING ((JsonCStringFn)0x8c084748u)  // a text's characters: only for a value of the kind of a text
 #define STOCK_JSON_READ_FILE ((JsonReadFileFn)0x8c0534d0u)   // a file read into a value: not 0 when it was read
 #define STOCK_JSON_READ_RAW ((JsonReadRawFn)0x8c0828e0u)     // the read under it, as the synth's preset read calls it
+// Base 79: the plain reader's parts (read in 0x8c0534d0): the file's bytes into a firmware string made empty (not 0 when
+// read), then a reader made on its stack (180 bytes at most), the parse of that string (STOCK_JSON_READ_RAW(reader,
+// string, value, 1)), and the reader ended.
+#define STOCK_FILE_TEXT ((FileTextFn)0x8c05286cu)
+#define STOCK_JSON_READER_MAKE ((ReaderFn)0x8c081268u)
+#define STOCK_JSON_READER_END ((ReaderFn)0x8c053460u)
 #define STOCK_TAPE_ROOT ((TapeRootFn)0x8d4f2b80u)        // the tape's document
 #define STOCK_TAPE_SET ((TapeSetFn)0x8d4f24dcu)          // a member of the tape's document set, under its own lock
 #define STOCK_FILE_SIZE ((FileSizeFn)0x8c051f9cu)        // a file's bytes, -1 when there is none
@@ -286,6 +314,7 @@ static inline u32 cycles_now() { return mock_cycles(); }
 // Base 74: the check of a sound copied onto the disk as the unit takes it in, (document, 0 synth or 1 drum): 0 when it
 // takes the sound, the document then holding only the members the unit's own files use (module/build_b74_import.h).
 #define STOCK_SOUND_CHECK ((SoundCheckFn)0x8d4f89ccu)
+#define TAPE_PLACE_WORD (*(volatile i32*)0x848cfcecu)   // base 79: the loaded tape's place, 0 to 7; -1 while no tape is open
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
 #define BARRIER() asm volatile("" : : : "memory")
@@ -342,6 +371,22 @@ static void (*const r18_none_drum_changed)(unsigned where, unsigned which, unsig
 #else
 extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("op1f_drum_changed") __attribute__((weak));
 #endif
+
+// Behind base 82: tapes asked for by a pack (module/build_b83_tape_asks.cpp): a pack's word of the loaded tape ended, right
+// before a load of a tape is told. Weak: away, nothing is called.
+#if defined(OP1F_HOST)
+static void (*const b83_none_aside_clear)() = 0;
+#define op1f_tape_aside_clear (*b83_none_aside_clear)
+#define op1f_tape_fades_back (*b83_none_aside_clear)
+#else
+extern "C" void op1f_tape_aside_clear(void) OP1F_NAMED("op1f_tape_aside_clear") __attribute__((weak));
+extern "C" void op1f_tape_fades_back(void) OP1F_NAMED("op1f_tape_fades_back") __attribute__((weak));
+#endif
+// And where the background worker reads a sound's file: the memory a tape load of that unit's left behind, given back
+// there too. It does nothing on another thread, nor while the worker runs at another rank than its own (the kit's job).
+static void tape_blocks_back() {
+    if (&op1f_tape_fades_back != 0) op1f_tape_fades_back();
+}
 
 // Base 65: the more unit's (module/build_b64_more.h): the member op1f_more of a sound loaded or of the start handed to
 // it, and its frame. Weak: away, nothing is called. And its call of this unit, op1f_keeps_more_set, below.
@@ -464,6 +509,11 @@ static Holder save_copy, tape_save_copy, tape_load_copy, display_copy;
 static u32 tape_written[BITS];                          // the names the base itself wrote into the tape since its load
 static volatile u32 tape_early;                         // a tape was loaded before the list of names was whole
 static volatile u32 tape_early_flag;                    // the flag of that load
+static volatile u32 tape_early_place;                   // base 79: the loaded tape's place + 1 at that load's hook
+// Base 79: the place + 1 the tape's held values belong to (0: none), recorded by put_in with a tape load's values, in
+// the same mask: the loaded word as the hook after the firmware's load read it. Forgotten (0) by tape_held_now, in a
+// mask, whenever the word is -1. Read by tape_held_now.
+static volatile u32 tape_place_held;
 static volatile u32 tape_last;                          // the tape's last load told: OP1F_KEPT_LOADED or OP1F_KEPT_MADE
 static volatile u32 tape_seen;                          // a tape was loaded since the start: its saver may be asked to save
 // The tape's loads, counted. Moved by the thread that loads a tape (the key's thread for a tape picked, made or copied
@@ -595,11 +645,12 @@ static u32 take_out_counted(u32 index, Holder* copy) {
 // A whole new holder put in, inside one mask, and the change told. `when` 0: whatever was there; else only when the
 // holder is still at the generation the copy was taken at (answers 0 when it was not) and, for the tape, only while no
 // tape load waits to be told to the packs (answers -1 when one waits: the set of a pack in the frame of a load). A load
-// (`how` OP1F_KEPT_LOADED or OP1F_KEPT_MADE of the tape) moves the count of the tape's loads in the same mask.
+// (`how` OP1F_KEPT_LOADED or OP1F_KEPT_MADE of the tape) moves the count of the tape's loads in the same mask, and
+// (base 79) records `place`, the loaded tape's place + 1 its hook read, as the place the values belong to.
 // R5: `when` SET_BASE, a set of the base's own member: the same, and refused (-1) while a load of any holder waits to
 // be told (a sound loaded onto the slot after this frame's op1f_keeps_frame): the effects unit has not read it yet.
 enum { SET_BASE = 2 };
-static int put_in(u32 index, const Holder* copy, u32 how, int when) {
+static int put_in(u32 index, const Holder* copy, u32 how, int when, u32 place = 0) {
     u32 mask;
     MASK_OFF(mask);
     Holder* h = &holders[index];
@@ -621,10 +672,26 @@ static int put_in(u32 index, const Holder* copy, u32 how, int when) {
     h->gen = gen;
     if (how) told[index] |= 1u << how | store;
     if (index == (u32)TAPE && (how == (u32)OP1F_KEPT_LOADED || how == (u32)OP1F_KEPT_MADE)) tape_last = how;
-    if (index == (u32)TAPE && (1u << how & LOADS_UNTOLD) != 0) tape_loads = tape_loads + 1u;
+    if (index == (u32)TAPE && (1u << how & LOADS_UNTOLD) != 0) {
+        tape_loads = tape_loads + 1u;
+        tape_place_held = place;                                                    // base 79: whose values these are
+    }
     if (index < (u32)TAPE && (how == (u32)OP1F_KEPT_LOADED || how == (u32)OP1F_KEPT_ENGINE)) remarks[index].due = 0;   // R6b: its own mark is the newer
     MASK_ON(mask);
     return 1;
+}
+
+// Base 79: the place the tape's held values belong to, 0 to 7, or -1. When no tape is open (the word at -1: the
+// firmware's close sets it last, its open sets the next place first, then the load waits on the disk before its hook),
+// the place is forgotten first, so that a tape opened next at the same place (the loaded tape deleted when it was the
+// only one) is not taken for the closed one until its load's hook records it. In one mask, as put_in's record is.
+static i32 tape_held_now() {
+    u32 mask;
+    MASK_OFF(mask);
+    if (TAPE_PLACE_WORD < 0) tape_place_held = 0;
+    u32 held = tape_place_held;
+    MASK_ON(mask);
+    return (i32)held - 1;
 }
 
 static void tell(u32 index, u32 how) {
@@ -1340,6 +1407,7 @@ static void waiting_take(u32 kind, const void* json) {
 // Stands in for the synth's preset read, before the firmware keeps only the members it knows.
 extern "C" int op1f_keeps_read_preset(void* a, void* text, void* json, int flag) OP1F_NAMED("op1f_keeps_read_preset");
 extern "C" int op1f_keeps_read_preset(void* a, void* text, void* json, int flag) {
+    tape_blocks_back();
     int ok = STOCK_JSON_READ_RAW(a, text, json, flag);
     waiting_take(FROM_SYNTH_PRESET, ok ? json : 0);
     return ok;
@@ -1348,6 +1416,7 @@ extern "C" int op1f_keeps_read_preset(void* a, void* text, void* json, int flag)
 // Stands in for the synth sampler's preset read.
 extern "C" int op1f_keeps_read_sampler(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_sampler");
 extern "C" int op1f_keeps_read_sampler(const char* path, void* json) {
+    tape_blocks_back();
     int ok = STOCK_JSON_READ_FILE(path, json);
     waiting_take(FROM_SYNTH_SAMPLER, ok ? json : 0);
     return ok;
@@ -1356,6 +1425,7 @@ extern "C" int op1f_keeps_read_sampler(const char* path, void* json) {
 // Stands in for the drum's preset read.
 extern "C" int op1f_keeps_read_drum(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_drum");
 extern "C" int op1f_keeps_read_drum(const char* path, void* json) {
+    tape_blocks_back();
     int ok = STOCK_JSON_READ_FILE(path, json);
     waiting_take(FROM_DRUM, ok ? json : 0);
     return ok;
@@ -1372,6 +1442,7 @@ extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) OP1F_NAM
 // Base 58: a set of a pack's folder read by a job the base posted: its element [the job's slot] is the document the job
 // goes on with (list_set_take), before the members are taken.
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
+    tape_blocks_back();
     int ok = STOCK_JSON_READ_FILE(path, json);
     ok = list_set_take(0, path, ok, json);
     waiting_take(FROM_LIST_SYNTH, ok ? json : 0);
@@ -1381,6 +1452,7 @@ extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
 
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_drum");
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) {
+    tape_blocks_back();
     int ok = STOCK_JSON_READ_FILE(path, json);
     ok = list_set_take(1, path, ok, json);
     waiting_take(FROM_LIST_DRUM, ok ? json : 0);
@@ -1689,6 +1761,46 @@ extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room)
     return (int)put;
 }
 
+// Base 79: op1f_keeps_sound_set in parts, one a frame (module/build_b55_sounds.cpp, op1f_sound_set_save, the display
+// thread), with no copy, by the plain reader's own parts. op1f_keeps_set_text: `list` (when not 0) made an empty list,
+// and the slots file's bytes read into `text`, a firmware string the caller made empty and frees: answers its bytes, or
+// -1 when it was not read (op1f_sound_give reads them so, with no list, for the slots' types). op1f_keeps_set_element:
+// one element of that file's list, its text the firmware string `element`, parsed by the firmware's reader straight
+// into a new element at the end of `list` (a reader made and ended for it, as the plain reader makes one for the whole
+// file); element [index] below eight that is an object gives its member `type` (when a text) into `type` (`room` bytes,
+// else empty; none when `type` is 0) and takes the slot's values as members (the display thread's copy), as
+// op1f_keeps_sound_set gives them; every other element is left as parsed. Answers the members put, or -1 when the text
+// did not parse (the element left as the reader left it: the caller drops the list).
+static u32 set_reader[48];                              // the reader: the plain reader keeps it in at most 180 bytes
+extern "C" int op1f_keeps_set_text(u32 host, void* list, void* text) OP1F_NAMED("op1f_keeps_set_text");
+extern "C" int op1f_keeps_set_text(u32 host, void* list, void* text) {
+    if (list) STOCK_JSON_MAKE(list, KIND_LIST);
+    if (host >= (u32)HOSTS) return -1;
+    if (!STOCK_FILE_TEXT(host ? "user/drum_slots.json" : "user/synth_slots.json", text)) return -1;
+    return (int)((const u32*)text)[5];                  // the string's size, at +0x14
+}
+extern "C" int op1f_keeps_set_element(u32 host, void* list, u32 index, void* element, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_element");
+extern "C" int op1f_keeps_set_element(u32 host, void* list, u32 index, void* element, char* type, u32 room) {
+    if (type && room) type[0] = 0;
+    if (host >= (u32)HOSTS) return -1;
+    Json made;
+    STOCK_JSON_MAKE(&made, KIND_NULL);
+    void* value = STOCK_JSON_APPEND(list, &made);
+    STOCK_JSON_DESTROY(&made);
+    if (value == 0) return -1;
+    STOCK_JSON_READER_MAKE(set_reader);
+    int ok = STOCK_JSON_READ_RAW(set_reader, element, value, 1);
+    STOCK_JSON_READER_END(set_reader);
+    if (!ok) return -1;
+    if (index >= (u32)SLOTS || kind_of(value) != (u32)KIND_OBJECT) return 0;
+    if (type && room && STOCK_JSON_HAS(value, "type")) {
+        const void* v = STOCK_JSON_MEMBER(value, "type");
+        if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+    }
+    if (!ready) return 0;
+    return (int)put_values(host * (u32)SLOTS + index, &display_copy, value, 0, 0);
+}
+
 // Base 58: element [slot] of a set in a pack's folder (module/build_b55_sounds.cpp, op1f_sound_set_load before it moves a
 // slot's own recording beside the set; the display thread or the key thread): `path` read whole with the plain reader,
 // the element's member `type` into `type` (`room` bytes) when it is a text, else an empty text. Answers 1 when the
@@ -1759,22 +1871,25 @@ static u32 entries_of(const Holder* h) {
     return n;
 }
 
-static void tape_take(Holder* c, u32 flag) {
+// Base 79: `place` the loaded tape's place + 1 as the load's hook read the word, recorded with the values.
+static void tape_take(Holder* c, u32 flag, u32 place) {
     take_from(c, STOCK_TAPE_ROOT(), OP1F_KEEP_TAPE, 1);
     for (u32 i = 0; i < (u32)BITS; ++i) tape_written[i] = 0;
     if (flag != 0) say_later(Q_TAPE_LOADED, entries_of(c), TAPE, flag, 0);
-    put_in(TAPE, c, flag != 0 ? (u32)OP1F_KEPT_MADE : (u32)OP1F_KEPT_LOADED, 0);
+    put_in(TAPE, c, flag != 0 ? (u32)OP1F_KEPT_MADE : (u32)OP1F_KEPT_LOADED, 0, place);
 }
 
 extern "C" void op1f_keeps_tape_loaded(int flag) OP1F_NAMED("op1f_keeps_tape_loaded");
 extern "C" void op1f_keeps_tape_loaded(int flag) {
     tape_seen = 1;
+    u32 place = (u32)(TAPE_PLACE_WORD + 1);                                         // base 79: the place the firmware has just loaded
     if (!ready) {
         tape_early_flag = (u32)flag;
+        tape_early_place = place;
         tape_early = 1;
         return;
     }
-    tape_take(&tape_load_copy, (u32)flag);
+    tape_take(&tape_load_copy, (u32)flag, place);
 }
 
 // ---------------------------------------------------------------- the store (the display thread)
@@ -2132,7 +2247,7 @@ static void first_frame() {
     BARRIER();
     if (tape_early) {                                                               // the tape the start loaded, before the names were whole
         tape_early = 0;
-        tape_take(&display_copy, tape_early_flag);
+        tape_take(&display_copy, tape_early_flag, tape_early_place);
     }
 }
 
@@ -2299,6 +2414,7 @@ extern "C" void op1f_keeps_frame() {
         for (u32 index = 0; index < (u32)TAPE; ++index) more_taken(index);       // base 65: the start's member of each slot,
         more_taken(MASTER);                                                         // and of the master
     }
+    (void)tape_held_now();                                                          // base 79: no tape open: the held values are no place's
     say_queue();
     import_frame();                                                                 // base 74: the sounds taken in, said
     for (u32 index = 0; index < (u32)HOLDERS; ++index) {
@@ -2309,6 +2425,7 @@ extern "C" void op1f_keeps_frame() {
         told[index] = 0;
         MASK_ON(mask);
         if (!bits) continue;
+        if (index == (u32)TAPE && (bits & LOADS_UNTOLD) && &op1f_tape_aside_clear != 0) op1f_tape_aside_clear();   // behind base 82: a pack's word of the tape before is over
         if (index != (u32)TAPE && (bits & 1u << TOLD_STORE)) store_changed();
         // The tape's loads in OP1F_KEPT_LOADED's place: a tape switched to, or one just made (OP1F_KEPT_MADE), or both
         // since the last frame, the earlier first and the later, whose values the base holds now, last.
@@ -2595,4 +2712,54 @@ extern "C" void op1f_keeps_sample_set(unsigned slot, unsigned frames, unsigned s
     sample_frames[slot] = f;
     sample_stereo[slot] = s;
     store_changed();
+}
+
+// ---------------------------------------------------------------- base 79: for the tapes unit
+
+// Three names for op1f_tape_place (module/build_b79_tapes.cpp), each from a card's frame function (the display thread).
+
+// 0 when `key` is one of the card's own keys kept with the tape; else what op1f_value_get answers for it: OP1F_NOT_NOW
+// (not the card's frame function, or the list of names not yet whole) or OP1F_BAD_NAME (a pack reads its own values
+// only).
+extern "C" int op1f_keeps_tape_key(const Op1fCard* card, const char* key) OP1F_NAMED("op1f_keeps_tape_key");
+extern "C" int op1f_keeps_tape_key(const Op1fCard* card, const char* key) {
+    u32 index = 0, name = 0;
+    return named(card, OP1F_KEEP_TAPE, 0, key, &index, &name);
+}
+
+// 1 while a tape load waits to be told to the packs (it came on the key's thread after this frame's op1f_keeps_frame:
+// the bits put_in sets in told[TAPE]), or while the list of names is not yet whole; else 0. Single words read.
+extern "C" u32 op1f_keeps_tape_untold() OP1F_NAMED("op1f_keeps_tape_untold");
+extern "C" u32 op1f_keeps_tape_untold() {
+    return !ready || tape_early || (told[TAPE] & LOADS_UNTOLD) != 0 ? 1u : 0u;
+}
+
+// The place the tape's held values belong to, 0 to 7: the loaded word as the hook after the firmware's tape load read
+// it, recorded with that load's values; -1 before any load was taken, and from the moment the word is seen at -1 (here
+// too) until the next load's hook (tape_held_now).
+extern "C" int op1f_keeps_tape_held() OP1F_NAMED("op1f_keeps_tape_held");
+extern "C" int op1f_keeps_tape_held() {
+    return (int)tape_held_now();
+}
+
+// A value of a document the plain reader made (a member at the top of a tape's file) as op1f_value_get gives a value's
+// text, by the rules a member is taken from a file by (take_from): its text's bytes, the text and its end written into
+// `out`; 0 for no value (`value` 0) or one the base would not take (a kind it cannot keep whole, nested past four, more
+// than a holder's room, a text past OP1F_VALUE_MOST); OP1F_TOO_LARGE when `room` is short (nothing written). Its tokens
+// are made in the display thread's own holder (display_copy), which every other use fills afresh before it reads it.
+extern "C" int op1f_keeps_value_text(const void* value, char* out, unsigned room) OP1F_NAMED("op1f_keeps_value_text");
+extern "C" int op1f_keeps_value_text(const void* value, char* out, unsigned room) {
+    if (value == 0) return 0;
+    Out o = { display_copy.data, 0, (u32)HOLDER_BYTES - 3u, 0 };                    // a holder's room for one value, as entry_room gives it
+    if (from_value(value, &o, 0) != 0 || o.full || o.used == 0) return 0;
+    Text whole = { 0, 0, VALUE_MOST + 2, 0 };                                       // its text's bytes, counted as take_from counts them
+    to_text(o.at, o.used, &whole);
+    if (whole.full || whole.used > (u32)VALUE_MOST) return 0;
+    Text count = { 0, 0, room, 0 };                                                 // then held to the room: nothing written when it is short
+    to_text(o.at, o.used, &count);
+    if (out == 0 || room == 0 || count.full) return OP1F_TOO_LARGE;
+    Text t = { out, 0, room, 0 };
+    to_text(o.at, o.used, &t);
+    out[t.used] = 0;
+    return (int)t.used;
 }

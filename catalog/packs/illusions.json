@@ -1,0 +1,39 @@
+{
+  "id": "illusions",
+  "author": "krikorparis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "synths"
+  ],
+  "description": "Ensoniq Mirage voice: two layers of 8-bit samples dropped from the tape, its DOC, CEM3328 filter, loops, stereo and osc 2 mod.",
+  "repository": "https://github.com/krikorparis/op1f-packs",
+  "follow": "main",
+  "path": "illusions/illusions.pack",
+  "version": 41,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "illusions",
+      "place": "illusions"
+    },
+    {
+      "name": "illusions_2",
+      "place": "illusions_2"
+    },
+    {
+      "name": "illusionstemp",
+      "place": "illusionstemp"
+    }
+  ],
+  "picture": {
+    "path": "illusions/thumb.png"
+  },
+  "changes": {
+    "path": "illusions/changes.json"
+  },
+  "manual": {
+    "path": "illusions/manual.md"
+  }
+}

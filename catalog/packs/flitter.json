@@ -1,0 +1,31 @@
+{
+  "id": "flitter",
+  "author": "Hired-Goons",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A filter that won't sit still: low-pass to high-pass in one morph, resonance that sings, cutoff that jumps in time or follows your playing.",
+  "repository": "https://github.com/Hired-Goons/flitter",
+  "commit": "be293c4798b49c4d9d4351145f9a1edaabc11230",
+  "path": "flitter/flitter.pack",
+  "sha256": "c368270483e9a6894ac61a7450326a7f58ac39082c490359851b0d984081a361",
+  "bytes": 19348,
+  "version": 16,
+  "firmware": "1.7.3",
+  "places": 0,
+  "level": 10,
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "flitter/art/hummingbird.png",
+    "sha256": "77056cf8f47d38b9169a528a21d097f43880be1765e74fc1bf73427f2e7c77a2",
+    "bytes": 20967
+  },
+  "changes": {
+    "path": "flitter/changes.json"
+  },
+  "manual": {
+    "path": "flitter/manual.md"
+  }
+}

@@ -80,6 +80,7 @@ extern "C" void op1f_cards_call_out(unsigned kind, const Op1fCallKept* kept) OP1
 // its stack pointer lies at or above the caller's and within the reach the frame function's own test uses. From any
 // thread; it says no line.
 extern "C" int op1f_cards_inside(const Op1fCard* card) OP1F_NAMED("op1f_cards_inside");
+extern "C" unsigned op1f_cards_records_free(void) OP1F_NAMED("op1f_cards_records_free");   // the places of the call records not taken now (a base name, not a pack's)
 
 // The kind of ask whose stand-in page is the page on the screen now (OP1F_ASK_SEQUENCER), 0 when none is. Written by
 // the cards unit on the display thread each frame; read as one word from the display thread.

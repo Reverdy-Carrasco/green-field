@@ -2,6 +2,9 @@
   "id": "wave",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/wave/manual.md"
+  },
   "categories": [
     "synths"
   ],
@@ -9,7 +12,7 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/wave.pack",
-  "version": 23,
+  "version": 27,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
@@ -54,5 +57,8 @@
   ],
   "picture": {
     "path": "thumbs/wave.png"
+  },
+  "changes": {
+    "path": "changes/wave.json"
   }
 }

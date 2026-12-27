@@ -1,0 +1,36 @@
+{
+  "id": "trinket",
+  "author": "graynewetzky",
+  "status": "listed",
+  "categories": [
+    "drums"
+  ],
+  "description": "Aux percussion drum engine: 8 categories of CC0 chimes, bells, blocks, shakers, skins and more. Copy its samples from the release ZIP.",
+  "repository": "https://github.com/graynewetzky/trinket-op1-field",
+  "commit": "17e197f4f45cd6f29bbba5f0acbcfcc23e0b8cd0",
+  "path": "dist/trinket.pack",
+  "sha256": "7e7dfce2cb1766471f988904f18aff181e40c21efef30962c46f9faa27f3f461",
+  "bytes": 78096,
+  "version": 5,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [
+    {
+      "name": "trinket",
+      "place": "trinket"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/trinket.png",
+    "sha256": "bba3ee2d64fc694a3ab6fbfe11643a4c1c9f729f25bdd5a43f987161a2706ea5",
+    "bytes": 6338
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "docs/MANUAL.md"
+  }
+}

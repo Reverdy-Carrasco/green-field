@@ -10,7 +10,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/miditracks.pack",
   "follow": "main",
-  "version": 55,
+  "version": 76,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
@@ -21,5 +21,8 @@
   ],
   "picture": {
     "path": "packs/miditracks/picture.png"
+  },
+  "manual": {
+    "path": "packs/miditracks/README.md"
   }
 }

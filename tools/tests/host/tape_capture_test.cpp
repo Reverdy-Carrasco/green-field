@@ -45,6 +45,9 @@ static unsigned wanted;                                  // the stages' words a 
 extern "C" void op1f_stages_want(unsigned places) { wanted = places; }
 static int write_busy;                                   // the tape write's answer (base 72): 1 while a write waits or runs
 extern "C" int op1f_tape_write_busy(void) { return write_busy; }
+static int ask_busy;                                     // and a pack's ask for a tape (module/build_b83_tape_asks.cpp)
+extern "C" int op1f_tape_ask_busy(void) { return ask_busy; }
+extern "C" void op1f_tape_controls_block(void) {}         // the tape's controls for a pack: their own harness, tape_controls_test.cpp
 
 #include "../../../module/build_b56_tape_gain.cpp"
 #include "../../../module/build_b71_tape_capture.cpp"
@@ -537,7 +540,9 @@ int main() {
     lines = 0;
     CHECK(op1f_tape_capture(&b, &r) == OP1F_TAPE_CAPTURE_BUSY && strstr(last_line, "a capture waits or runs"));
     CHECK(op1f_tape_capture(&a, &r) == OP1F_TAPE_CAPTURE_BUSY && lines == 2);
+    CHECK(op1f_tape_capture_card() == &a);                // whose it is, for the tape's controls: 0 once it is over (below)
     CHECK(until_over(&a, 200) >= 0 && state(&a, &frames) == OP1F_TAPE_CAPTURE_DONE && frames == 100);
+    CHECK(op1f_tape_capture_card() == 0);
     static int other[2 * 50];
     Op1fTapeCapture rb = ask(3, 20000, 50);
     rb.buffer = other; rb.room = sizeof other;

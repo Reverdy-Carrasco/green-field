@@ -55,12 +55,12 @@ def load():
 
 
 def no_real_killall():
-    raise AssertionError("a test would have ended ptpcamerad")
+    raise AssertionError("a test would have ended the Mac's camera services")
 
 
 H = load()
 H.Libusb = NoRealLibusb     # the guard, set as the module is loaded: no test can reach the system's libusb
-H.end_ptpcamerad = no_real_killall
+H.end_camera_services = no_real_killall
 
 
 def setUpModule():

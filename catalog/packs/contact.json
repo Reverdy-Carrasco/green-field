@@ -1,0 +1,25 @@
+{
+  "id": "contact",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Tune a synthetic voice into any sound, from airy articulation to metallic chatter and alien transmissions. Hold a scan to make it speak.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/contact.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/contact.png"
+  },
+  "manual": {
+    "path": "manuals/contact/manual.md"
+  },
+  "changes": {
+    "path": "changes/contact.json"
+  }
+}

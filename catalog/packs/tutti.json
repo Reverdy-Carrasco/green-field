@@ -1,0 +1,25 @@
+{
+  "id": "tutti",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "Turn a chord into a warm, moving wall of vintage string-machine sound, from weighty cello to bright violin sheen.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/tutti.pack",
+  "version": 6,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/tutti.png"
+  },
+  "manual": {
+    "path": "manuals/tutti/manual.md"
+  },
+  "changes": {
+    "path": "changes/tutti.json"
+  }
+}

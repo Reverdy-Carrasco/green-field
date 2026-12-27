@@ -1,0 +1,29 @@
+{
+  "id": "zohar",
+  "author": "hasis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "drums"
+  ],
+  "description": "ZOHAR: a modelled darbuka for the drum, no samples, and MEDINA, its groove player: 14 rhythms with fills, breaks and variations.",
+  "repository": "https://github.com/hasis/field-packs-releases",
+  "path": "packs/zohar.pack",
+  "follow": "beta",
+  "version": 12,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "zohar",
+      "place": "zohar"
+    }
+  ],
+  "changes": {
+    "path": "packs/zohar/changes.json"
+  },
+  "report": "https://github.com/hasis/field-packs-releases/issues",
+  "manual": {
+    "path": "packs/zohar/MANUAL.md"
+  }
+}

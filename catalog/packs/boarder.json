@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/boarder/picture.png"
+  },
+  "manual": {
+    "path": "packs/boarder/MANUAL.md"
   }
 }

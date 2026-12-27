@@ -2,8 +2,9 @@
 built once for a 32-bit target and run once, every case inside. While the firmware's check before a user sound is
 added is its own (its first eight bytes hold stock's CRC-32), an engine's missing sounds are written only when 20 stay
 free under 500 (100 with the classic content); once a pack holds the check, the check's answer gives the room or
-refuses it. Built with emscripten and node where both are at hand, else with Visual Studio's compiler for x86 (found
-by vswhere, or OP1F_VCVARSALL); skipped where neither is."""
+refuses it. Base 85: an engine switched off, by one render or by the guard, brought back from PERFS
+(op1f_engines_back), the same harness. Built with emscripten and node where both are at hand, else with Visual Studio's
+compiler for x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is."""
 import os
 import shutil
 import subprocess

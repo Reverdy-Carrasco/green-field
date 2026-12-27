@@ -4,7 +4,8 @@ posts on the key thread, the order of the applies (the instrument not active fir
 last; a slot the firmware's consumer applied that pass skipped), the voices put to rest as the list's pick does, the
 recording's path of a job the base posted and stock's left for every other (for its load and for its copy into the slot's
 own file), one log line a batch of loads, and the guard of the knob words' read. Base 58: names with one sub folder, a
-kind's set saved from the slots file read once, a slot's recording given by rename, element [slot] of a set loaded with
+kind's set saved from the slots file read once (base 79: one step a frame, an element a frame), a slot's recording given by rename
+(base 79: its type scanned from the slots file's bytes read that frame), element [slot] of a set loaded with
 its stock-named recording, and the take (a rename in place of the job's copy), with a cut between every two disk steps.
 tools/tests/host/sound_files_test.cpp is built once for a 32-bit target and run once, every case inside, each a named
 check this test holds. Built with emscripten and node where both are at hand, else with Visual Studio's compiler for
@@ -178,6 +179,17 @@ CHECKS = [
     "set save: not now while the disk mode is open, a list job runs, a write of the kind's element runs, a load of the kind waits",
     "set save: refused: not from the pack's frame function, a bad kind, a folder not the card's",
     "set save: the slots file gave no set: not now, nothing written",
+    "set save, base 79: one step a frame (the file's bytes, each element, the write, the rename), 0 until the file landed, a second call in a frame moves nothing",
+    "set save, base 79: the list's elements found by a scan that respects texts, escapes and their own brackets",
+    "set save, base 79: an element that does not parse, a file that is no list or a list not closed: not now, nothing written, said once",
+    "set save, base 79: a slot's type changed between two frames with no hold seen: the next frame's give finds the new type (after a give, after a set save), the file stays",
+    "give, base 79: the slot's type by a scan of the slots file's bytes (texts, escapes, nesting, the element's own member), read once a frame, no parse; no list: not now",
+    "set save, base 79: a hold at any step drops the work (its list and text freed, its temporary file removed), the save begins again from the read",
+    "set save, base 79: a drop while the disk mode is open leaves the temporary file (no file work), removed at the first frame outside the disk mode",
+    "set save, base 79: a slot's type changed between two steps with no hold seen: the last step drops the work (nothing renamed, the set file as it was) and the save begins anew",
+    "set save, base 79: another save answers 0 while one is under way, one with no call at the last frame dropped and the new one begun",
+    "set save, base 79: a sound's save between two steps leaves the set's temporary file alone",
+    "set save, base 79: a rename not made answers OP1F_FAILED, the temporary file removed, the next call begins anew",
     "give: a rename that does not replace: the pack's older file removed, then the rename; a cut between leaves the recording in one file",
     "give: the slot's recording moved byte for byte, the slot's file gone, the pack's older one replaced, answers 1",
     "give: a cut between each two steps leaves the recording in one file",

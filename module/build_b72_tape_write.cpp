@@ -69,6 +69,7 @@ typedef void (*WakeFn)();
 
 // The capture's (module/build_b71_tape_capture.cpp): 1 while a capture waits or runs. Any thread.
 extern "C" int op1f_tape_capture_busy(void) OP1F_NAMED("op1f_tape_capture_busy");
+extern "C" int op1f_tape_ask_busy(void) OP1F_NAMED("op1f_tape_ask_busy");   // a pack's ask for a tape (module/build_b83_tape_asks.cpp)
 
 #ifdef OP1F_HOST
 extern "C" volatile i32 mock_tape_speed, mock_tape_transport, mock_tape_loop_in, mock_tape_loop_out, mock_tape_index,
@@ -359,6 +360,9 @@ extern "C" int op1f_tape_write(const Op1fCard* card, const Op1fTapeWrite* w) {
     } else if (op1f_tape_capture_busy()) {
         answer = OP1F_TAPE_WRITE_BUSY;
         why = "a capture waits or runs";
+    } else if (op1f_tape_ask_busy()) {
+        answer = OP1F_TAPE_WRITE_BUSY;
+        why = "a tape a pack asked for waits or runs";
     } else {
         for (u32 i = 0; i < (u32)WRITERS && mine < 0; ++i)
             if (writers[i].card == 0 || writers[i].state == OP1F_TAPE_WRITE_NONE) mine = (int)i;

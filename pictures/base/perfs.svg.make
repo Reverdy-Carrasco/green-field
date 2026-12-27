@@ -1,8 +1,8 @@
 op1f picture 2
-size 5525
+size 5745
 from tempo.svg 43996 eb050950
 c 0 0 371
-a 5147
+a 5367
 <rect fill="#000000" width="480" height="224"/>
 <g id="pf_sl"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,15V4"/></g>
 <g id="pf_ml"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,33V22"/></g>
@@ -49,5 +49,7 @@ a 5147
 <g id="pp_cp"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M112,117V102"/></g>
 <g id="pp_ml"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,145V134"/></g>
 <g id="pp_mv"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,165V150"/></g>
+<g id="pw_p"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,37V26"/></g>
+<g id="pw_w"><path fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="square" d="M8,53V42"/></g>
 
 c 0 43989 7

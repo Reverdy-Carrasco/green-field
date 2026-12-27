@@ -21,5 +21,8 @@
   ],
   "picture": {
     "path": "packs/wagons/picture.png"
+  },
+  "manual": {
+    "path": "packs/wagons/README.md"
   }
 }

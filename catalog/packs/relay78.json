@@ -1,0 +1,30 @@
+{
+  "id": "relay78",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Play a drummer rather than draw steps. Switch grooves, cue fills and tighten or loosen swing while the beat keeps moving.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/relay78.pack",
+  "version": 25,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "relay78",
+      "place": "relay78"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/relay78.png"
+  },
+  "manual": {
+    "path": "manuals/relay78/manual.md"
+  },
+  "changes": {
+    "path": "changes/relay78.json"
+  }
+}

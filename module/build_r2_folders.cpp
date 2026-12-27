@@ -1,4 +1,17 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 79: sub folders of a pack's folder (module/build_r6e_card.h, "Base 79: the tapes on the unit, and sub folders";
+// the mark op1f_sub_folders_1). The name of op1f_path, op1f_read, op1f_write and op1f_remove may be <sub>/<file>: one
+// sub folder of one to sixteen of a-z 0-9 _ - (the sound calls' rule, module/build_b55_sounds.cpp), the file's name as
+// before; op1f_write makes the sub folder (createFolderRecursive) when it is missing. A plain name is held and used as
+// before. Three calls more, from the pack's own frame function: op1f_folders (the sub folders of a pack's folder, as
+// op1f_list hands names), op1f_list_in (the files of one sub folder) and op1f_remove_folder (a sub folder that holds
+// nothing taken off the disk with the firmware's folder removal 0x8c051c70, which takes a path as the file removal does
+// and answers 0 removed, -1 otherwise; its answer is said, never trusted: the folder is looked for afterwards). A
+// path is now at most 80 characters (user/pf/, a place of fifteen, a sub folder of sixteen, a name of thirty-nine, the
+// slashes): PATH is 96. The disk mode shows no sub folder, as before. Compiled for the PC as it is, with OP1F_HOST and
+// OP1F_HOST_FILES defined, by a harness that defines the stand-ins itself before it takes this file in
+// (tools/tests/host/tapes_test.cpp).
+//
 // Step R10 (base.pack 34): no pack's folder is shown under `logs` either, the base's own (module/build_r10_logs.cpp).
 // Step R2, the base pack (base.pack 21): the packs' folders and files of a base that holds nothing made for one pack.
 // A sibling of base 20's folders unit, which stays as it was for base.pack 20. The names fx and lfo are no
@@ -104,9 +117,12 @@ typedef int (*ReadFn)(void* buffer, u32 size, u32 count, int handle);        // 
 typedef int (*WriteFn)(const void* data, u32 size, u32 count, int handle);   // 0x8fcba8c0: the count written (on to its write, 0x8c0a4e54, 0x8c0a4c28)
 typedef void (*CloseFn)(int handle);                                         // 0x8fcba8ac
 typedef int (*RenameFn)(const char* from, const char* to);                   // 0x8c051f88: 1 when it was made
+typedef int (*RemoveFolderFn)(const char* path);                             // 0x8c051c70: base 79, 0 when the folder was removed, -1 otherwise
 
 #ifdef OP1F_HOST
+#ifndef OP1F_HOST_FILES                                // base 79: a harness of this tree defines the stand-ins itself (tools/tests/host/tapes_test.cpp)
 #include "mock_files_r3.h"                             // the PC's stand-ins: the logger, a model of the disk and of the disk mode's tree, the word read
+#endif
 #define BARRIER() ((void)0)                            // the PC's run is one thread
 #else
 extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
@@ -128,13 +144,15 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_CLOSE ((CloseFn)0x8fcba8acu)
 #define STOCK_RENAME ((RenameFn)0x8c051f88u)
 #define STOCK_FS_EMPTY_DELETE ((u32)0x8fcba894u)
+#define STOCK_REMOVE_FOLDER ((RemoveFolderFn)0x8c051c70u)   // base 79: a folder that holds nothing, by its path without the slash
 #define RD32(a) (*(volatile u32*)(a))
 // The compiler moves no load or store across this: the table is stored before the word that says it was settled.
 #define BARRIER() asm volatile("" : : : "memory")
 #endif
 
 static const u32 DISK_OPEN = 0x84d25bccu;              // not 0 while the disk mode is open (mtp::init writes it, mtp::shutdown clears it)
-enum { ALL = 64, TEXT = OP1F_FOLDER_TEXT, NAME = OP1F_FILE_NAME, PATH = 64, FILES_MOST = 64, DIR_NAME_AT = 11, FS_FILE_BYTES = 0x40 };
+enum { ALL = 64, TEXT = OP1F_FOLDER_TEXT, NAME = OP1F_FILE_NAME, PATH = 96, FILES_MOST = 64, DIR_NAME_AT = 11, FS_FILE_BYTES = 0x40 };
+enum { SUB_MOST = 16 };                                 // base 79: a sub folder's name, one to sixteen characters
 enum { FS_FILE_SLOTS = 12, FS_DELETE_SLOT = 7, FS_PATH_OWN = 8, FS_PATH_ROOM = 0x1c };
 enum { CARD_3_BYTES = OP1F_CARD_LEVEL_3_BYTES, MOST = OP1F_SLOTS_MOST, LARGEST = 1 << 20, LINES_SAID = 16 };
 
@@ -159,6 +177,14 @@ static const char LOGS_NAME[] = "logs";
 extern "C" int op1f_cards_slot(const Op1fCard* card) OP1F_NAMED("op1f_cards_slot");
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
 
+// Base 79: a pack's calls for its sub folders (module/build_r6e_card.h says them), and their mark: its address is not 0
+// on base 79 on.
+extern "C" int op1f_folders(const Op1fCard* card, unsigned folder, char* names, unsigned room) OP1F_NAMED("op1f_folders");
+extern "C" int op1f_list_in(const Op1fCard* card, unsigned folder, const char* sub, char* names, unsigned room) OP1F_NAMED("op1f_list_in");
+extern "C" int op1f_remove_folder(const Op1fCard* card, unsigned folder, const char* sub) OP1F_NAMED("op1f_remove_folder");
+extern "C" const unsigned op1f_sub_folders_1 OP1F_NAMED("op1f_sub_folders_1");
+const unsigned op1f_sub_folders_1 = 1;
+
 // One folder of a card's list, as settled.
 struct Folder {
     u32 slot, index;                                   // the card's place in the list, the folder's in the card's
@@ -180,6 +206,7 @@ static struct {
     u32 deleted, brought;                              // the computer's deletes and new files since the start: a line for each of the first DISK_LINES
     u32 removed, remove_failures;                      // R1: the packs' removals since the start: a line for each of the first LINES_SAID, and for every failure
     u32 base_written, base_failures, base_refused_disk;   // R3: the base's own writes since the start: a line for each of the first LINES_SAID of each kind
+    u32 folders_removed, folders_kept;                  // base 79: the sub folders removed since the start (a line for each of the first LINES_SAID), and those that stayed (a line each)
 } files;
 
 enum { DISK_LINES = 32 };                               // the review of M3: hundreds of files copied are not hundreds of lines; a failure is always said
@@ -227,6 +254,36 @@ static int file_name(const char* name) {
     return 1;
 }
 
+// Base 79: a sub folder's name, the first `n` characters of `name`: one to sixteen of a-z 0-9 _ - (so never . or ..),
+// as the sound calls' (module/build_b55_sounds.cpp, sound_name).
+static int sub_part(const char* name, u32 n) {
+    if (name == 0 || n == 0 || n > (u32)SUB_MOST) return 0;
+    for (u32 i = 0; i < n; ++i) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
+// The same, a whole text.
+static int sub_name(const char* name) {
+    if (name == 0) return 0;
+    u32 n = 0;
+    while (n <= (u32)SUB_MOST && name[n]) ++n;
+    return sub_part(name, n);
+}
+
+// Base 79: a name of op1f_path, op1f_read, op1f_write and op1f_remove: a file's name, or <sub>/<file>. Answers the
+// sub folder's length (0 for none), or -1 for a name refused. A plain name is held to file_name alone, as before.
+static int pack_name_of(const char* name) {
+    if (name == 0) return -1;
+    u32 slash = 0;
+    while (name[slash] && name[slash] != '/') ++slash;
+    if (!name[slash]) return file_name(name) ? 0 : -1;
+    if (!sub_part(name, slash)) return -1;
+    return file_name(name + slash + 1) ? (int)slash : -1;                          // a second slash is refused by the file's part
+}
+
 static u32 put(char* out, u32 at, const char* text) {
     while (*text && at < (u32)PATH - 1) out[at++] = *text++;
     out[at] = 0;
@@ -240,12 +297,24 @@ static void folder_path(char* out, const Folder* f, int slash) {
     if (slash) put(out, at, "/");
 }
 
-// user/pf/, the place, a slash and the name: at most 8 + 15 + 1 + 39 characters and the end, the sixty-four bytes.
+// user/pf/, the place, a slash and the name: at most 8 + 15 + 1 + 39 characters and the end; base 79, with a sub
+// folder in the name, 8 + 15 + 1 + 16 + 1 + 39 and the end: under PATH's ninety-six bytes.
 static void file_path(char* out, const Folder* f, const char* name) {
     folder_path(out, f, 1);
     u32 at = 0;
     while (out[at]) ++at;
     put(out, at, name);
+}
+
+// Base 79: user/pf/, the place, a slash and the first `n` characters of `sub`, with the slash behind (`slash`) or
+// without it (a folder is opened, looked for and removed without it).
+static void sub_path(char* out, const Folder* f, const char* sub, u32 n, int slash) {
+    folder_path(out, f, 1);
+    u32 at = 0;
+    while (out[at]) ++at;
+    for (u32 i = 0; i < n && at < (u32)PATH - 2u; ++i) out[at++] = sub[i];
+    if (slash) out[at++] = '/';
+    out[at] = 0;
 }
 
 // ---------------------------------------------------------------- the settling
@@ -380,7 +449,7 @@ extern "C" int op1f_path(const Op1fCard* card, unsigned folder, const char* name
     int slot = 0;
     Folder* f = folder_of(card, folder, &slot);
     if (f == 0) return OP1F_NO_FOLDER;
-    if (name != 0 && !file_name(name)) return OP1F_BAD_NAME;
+    if (name != 0 && pack_name_of(name) < 0) return OP1F_BAD_NAME;                 // base 79: <sub>/<file> too
     char path[PATH];
     if (name == 0) folder_path(path, f, 1); else file_path(path, f, name);
     u32 n = 0;
@@ -390,23 +459,21 @@ extern "C" int op1f_path(const Op1fCard* card, unsigned folder, const char* name
     return (int)n;
 }
 
-extern "C" int op1f_list(const Op1fCard* card, unsigned folder, char* names, unsigned room) {
-    Folder* f = 0;
-    int slot = 0, why = may(card, folder, &f, &slot);
-    if (why) return why;
-    char path[PATH];
-    folder_path(path, f, 0);                                                        // a folder is opened without the slash
-    void* dir = STOCK_DIR_OPEN(path);
+// The names in a folder of the pack's (`dir_path`, written without the slash), as op1f_list hands them: each name and a
+// zero, as many as fit whole in `room`. `folders_wanted` 0: the files, by file_name, the folders among them taken out
+// (as op1f_list always did); 1 (base 79): the sub folders, by sub_name, the files among them taken out.
+static int names_in(int slot, const char* dir_path, int folders_wanted, char* names, unsigned room) {
+    void* dir = STOCK_DIR_OPEN(dir_path);
     if (dir == 0) {
-        STOCK_LOG(1, LOG_FILE, 4, "files: '%s' could NOT list %s", pack_name(slot), path);
+        STOCK_LOG(1, LOG_FILE, 4, "files: '%s' could NOT list %s", pack_name(slot), dir_path);
         return OP1F_FAILED;
     }
-    u32 at = 0, count = 0;                                                          // the names first, the folder closed, then the folders among them taken out
+    u32 at = 0, count = 0;                                                          // the names first, the folder closed, then the folders (or files) among them taken out
     for (;;) {
         const char* entry = (const char*)STOCK_DIR_NEXT(dir);
         if (!entry) break;
         const char* name = entry + DIR_NAME_AT;
-        if (!file_name(name)) continue;
+        if (folders_wanted ? !sub_name(name) : !file_name(name)) continue;
         u32 n = 0;
         while (name[n]) ++n;
         if (names == 0 || at + n + 1 > room) continue;                              // as many as fit whole
@@ -420,8 +487,10 @@ extern "C" int op1f_list(const Op1fCard* card, unsigned folder, char* names, uns
         u32 n = 0;
         while (names[from + n]) ++n;
         char file[PATH];
-        file_path(file, f, names + from);
-        if (!STOCK_IS_FOLDER(file)) {
+        u32 p = put(file, 0, dir_path);
+        p = put(file, p, "/");
+        put(file, p, names + from);
+        if ((STOCK_IS_FOLDER(file) != 0) == (folders_wanted != 0)) {
             for (u32 i = 0; i <= n; ++i) names[to + i] = names[from + i];
             to += n + 1;
             ++kept;
@@ -431,11 +500,44 @@ extern "C" int op1f_list(const Op1fCard* card, unsigned folder, char* names, uns
     return (int)kept;
 }
 
+extern "C" int op1f_list(const Op1fCard* card, unsigned folder, char* names, unsigned room) {
+    Folder* f = 0;
+    int slot = 0, why = may(card, folder, &f, &slot);
+    if (why) return why;
+    char path[PATH];
+    folder_path(path, f, 0);                                                        // a folder is opened without the slash
+    return names_in(slot, path, 0, names, room);
+}
+
+// Base 79: the sub folders of the pack's folder whose names are sub folders' names.
+extern "C" int op1f_folders(const Op1fCard* card, unsigned folder, char* names, unsigned room) {
+    Folder* f = 0;
+    int slot = 0, why = may(card, folder, &f, &slot);
+    if (why) return why;
+    char path[PATH];
+    folder_path(path, f, 0);
+    return names_in(slot, path, 1, names, room);
+}
+
+// Base 79: the files of one sub folder. OP1F_NO_FILE when the folder holds no sub folder of that name.
+extern "C" int op1f_list_in(const Op1fCard* card, unsigned folder, const char* sub, char* names, unsigned room) {
+    Folder* f = 0;
+    int slot = 0, why = may(card, folder, &f, &slot);
+    if (why) return why;
+    if (!sub_name(sub)) return OP1F_BAD_NAME;
+    u32 n = 0;
+    while (sub[n]) ++n;
+    char path[PATH];
+    sub_path(path, f, sub, n, 0);
+    if (!STOCK_IS_FOLDER(path)) return OP1F_NO_FILE;                                // no line: a pack asks before it has made one
+    return names_in(slot, path, 0, names, room);
+}
+
 extern "C" int op1f_read(const Op1fCard* card, unsigned folder, const char* name, void* buffer, unsigned room) {
     Folder* f = 0;
     int slot = 0, why = may(card, folder, &f, &slot);
     if (why) return why;
-    if (!file_name(name)) return OP1F_BAD_NAME;
+    if (pack_name_of(name) < 0) return OP1F_BAD_NAME;                               // base 79: <sub>/<file> too
     char path[PATH];
     file_path(path, f, name);
     int size = STOCK_FILE_SIZE(path);                                               // no file: -1, and no line from the firmware
@@ -469,7 +571,8 @@ extern "C" int op1f_write(const Op1fCard* card, unsigned folder, const char* nam
     Folder* f = 0;
     int slot = 0, why = may(card, folder, &f, &slot);
     if (why) return why;
-    if (!file_name(name)) return OP1F_BAD_NAME;
+    int sub = pack_name_of(name);                                                   // base 79: <sub>/<file> too
+    if (sub < 0) return OP1F_BAD_NAME;
     if (bytes > (u32)LARGEST || (data == 0 && bytes != 0)) return OP1F_TOO_LARGE;
     char path[PATH];
     file_path(path, f, name);
@@ -478,6 +581,20 @@ extern "C" int op1f_write(const Op1fCard* card, unsigned folder, const char* nam
         if (files.refused_disk <= (u32)LINES_SAID)
             STOCK_LOG(2, LOG_FILE, 7, "files: '%s' asked to write %s while the disk mode is open: refused", pack_name(slot), path);
         return OP1F_NOT_NOW;
+    }
+    if (sub > 0) {                                                                  // base 79: the sub folder made when it is missing, held by a look afterwards
+        char open[PATH], made[PATH];
+        sub_path(open, f, name, (u32)sub, 0);
+        if (!STOCK_IS_FOLDER(open)) {
+            sub_path(made, f, name, (u32)sub, 1);                                   // the maker makes the part before each slash
+            int answered = STOCK_MAKE_FOLDERS(made);
+            if (!STOCK_IS_FOLDER(open)) {
+                ++files.write_failures;
+                if (files.write_failures <= (u32)LINES_SAID)
+                    STOCK_LOG(1, LOG_FILE, 6, "files: '%s' could NOT write %s: %s (%d, %d)", pack_name(slot), path, "its sub folder could not be made", answered, 0);
+                return OP1F_FAILED;
+            }
+        }
     }
     if (!files.temporary_made) files.temporary_made = STOCK_MAKE_FOLDERS(TEMPORARY) != 0 ? 1u : 0u;   // the firmware's own, there on every unit; made if not
     char temporary[PATH];
@@ -509,7 +626,7 @@ extern "C" int op1f_remove(const Op1fCard* card, unsigned folder, const char* na
     Folder* f = 0;
     int slot = 0, why = may(card, folder, &f, &slot);
     if (why) return why;
-    if (!file_name(name)) return OP1F_BAD_NAME;
+    if (pack_name_of(name) < 0) return OP1F_BAD_NAME;                               // base 79: <sub>/<file> too
     char path[PATH];
     file_path(path, f, name);
     if (RD32(DISK_OPEN) != 0u) {                                                    // the computer owns the folders now
@@ -529,6 +646,52 @@ extern "C" int op1f_remove(const Op1fCard* card, unsigned folder, const char* na
     ++files.removed;
     if (files.removed <= (u32)LINES_SAID)
         STOCK_LOG(3, LOG_FILE, 16, "files: '%s' removed %s: it is gone (%u removed since the start)", pack_name(slot), path, files.removed);
+    return 0;
+}
+
+// Base 79: a sub folder of the pack's folder taken off the disk when it holds nothing: its entries counted first (any
+// name but . and ..), and the firmware's removal called only for none. Its answer is said, never trusted: the folder
+// is looked for afterwards.
+extern "C" int op1f_remove_folder(const Op1fCard* card, unsigned folder, const char* sub) {
+    Folder* f = 0;
+    int slot = 0, why = may(card, folder, &f, &slot);
+    if (why) return why;
+    if (!sub_name(sub)) return OP1F_BAD_NAME;
+    u32 n = 0;
+    while (sub[n]) ++n;
+    char path[PATH];
+    sub_path(path, f, sub, n, 0);
+    if (RD32(DISK_OPEN) != 0u) {                                                    // the computer owns the folders now
+        ++files.refused_disk;
+        if (files.refused_disk <= (u32)LINES_SAID)
+            STOCK_LOG(2, LOG_FILE, 19, "files: '%s' asked to remove the folder %s while the disk mode is open: refused", pack_name(slot), path);
+        return OP1F_NOT_NOW;
+    }
+    if (!STOCK_IS_FOLDER(path)) return OP1F_NO_FILE;                                // none, or a file of that name: no line
+    void* dir = STOCK_DIR_OPEN(path);
+    if (dir == 0) {
+        STOCK_LOG(1, LOG_FILE, 4, "files: '%s' could NOT list %s", pack_name(slot), path);
+        return OP1F_FAILED;
+    }
+    u32 held = 0;
+    for (;;) {
+        const char* entry = (const char*)STOCK_DIR_NEXT(dir);
+        if (!entry) break;
+        const char* name = entry + DIR_NAME_AT;
+        if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
+        ++held;
+    }
+    STOCK_DIR_CLOSE(dir);
+    if (held) return (int)held;                                                     // nothing removed
+    int answered = STOCK_REMOVE_FOLDER(path);
+    if (STOCK_IS_FOLDER(path)) {                                                    // what the disk holds now, whatever the removal answered
+        ++files.folders_kept;
+        STOCK_LOG(1, LOG_FILE, 20, "files: '%s' could NOT remove the folder %s: it is STILL there (the removal answered %d)", pack_name(slot), path, answered);
+        return OP1F_FAILED;
+    }
+    ++files.folders_removed;
+    if (files.folders_removed <= (u32)LINES_SAID)
+        STOCK_LOG(3, LOG_FILE, 21, "files: '%s' removed the folder %s: it is gone (%u removed since the start)", pack_name(slot), path, files.folders_removed);
     return 0;
 }
 

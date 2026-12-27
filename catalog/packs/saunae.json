@@ -1,0 +1,31 @@
+{
+  "id": "saunae",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Tempo-synced pitch-bending delay with Root, A and B, glide and manual stepping.",
+  "repository": "https://github.com/ha1dcre/field-packs",
+  "commit": "ab41fa0151a17ea008ae910c9cc63a88814758d5",
+  "path": "saunae/saunae.pack",
+  "sha256": "453715afa404b11cf979f2b4992cee39901fcb4701bc1baadf74a252196e7c04",
+  "bytes": 56116,
+  "version": 2,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "saunae/picture.png",
+    "sha256": "33675e5da0b49faff1927ec7498bea55a42c6b6857da93f9c3fb2a7fba398845",
+    "bytes": 3033
+  },
+  "changes": {
+    "path": "saunae/changes.json"
+  },
+  "manual": {
+    "path": "saunae/README.md"
+  }
+}

@@ -9,7 +9,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/markers.pack",
   "follow": "main",
-  "version": 113,
+  "version": 131,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
@@ -20,5 +20,8 @@
   ],
   "picture": {
     "path": "packs/markers/picture.png"
+  },
+  "manual": {
+    "path": "packs/markers/README.md"
   }
 }

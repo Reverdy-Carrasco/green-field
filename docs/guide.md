@@ -62,11 +62,11 @@ Power on your OP-1 Field normally, connect it via USB, and click **connect**. On
 3. **Pick a working folder.** Create an empty folder anywhere on your computer, click **choose the folder** on the page, select it, and grant the browser read/write access. The page writes a session marker (`page.json`) inside it and remembers the folder for subsequent visits.
 4. **Run the helper.** Copy the platform-specific command shown on the page and run it:
    - **Windows**: paste into PowerShell.
-   - **macOS**: paste into Terminal. Grant folder access if prompted. The helper may terminate macOS's `ptpcamerad` process so it can claim the USB device.
+   - **macOS**: paste into Terminal. Grant folder access if prompted. The helper may terminate macOS's camera services, `ptpcamerad` and `icdd`, so it can claim the USB device.
    - **Linux**: paste into a terminal.
 
    Because browsers don't expose full folder paths, the command passes the folder name and session ID; the helper searches your current directory, home folder, Desktop, Documents, and Downloads (and one level down) for a matching folder containing `page.json`. If it finds none or multiple matches, it prompts you for the path. Before anything else it checks that the folder holds the page's session ID, so the page and the helper never work in two different folders; if the ID is not there, it stops at once and does nothing. Then it copies your stock firmware (`upgrade/firmware/blackfin/bin/os.ldr`), moves device logs into the working folder (so logs don't skew disk layout counts), removes old pad files and pending files in `user/pkin`, snapshots the disk listing, and waits. Keep its terminal window open.
-5. **Choose what to install.** Once the helper is waiting, the page verifies your stock `os.ldr` SHA-256, builds the patched image, verifies the built image's SHA-256, and computes flash placement. Because the bootloader's write offset depends on the exact disk layout (file/folder count and sizes), the page generates a pad file of the required size if needed. Review the log at the bottom of the page if desired. Select **the latest version of the open-field custom firmware** (or **my backup of the original firmware** to restore stock), back up `os-1.7.3-yours.ldr` from your working folder (rule 1), and click **put the files on your OP-1**.
+5. **Choose what to install.** Once the helper is waiting, the page verifies your stock `os.ldr` SHA-256, builds the patched image, verifies the built image's SHA-256, and computes flash placement. Because the bootloader's write offset depends on the exact disk layout (file/folder count and sizes), the page generates a pad file of the required size if needed (after a write that stopped, one that aims the write at another place: see [Write](#write)). Review the log at the bottom of the page if desired. Select **the latest version of the open-field custom firmware** (or **my backup of the original firmware** to restore stock), back up `os-1.7.3-yours.ldr` from your working folder (rule 1), and click **put the files on your OP-1**.
 6. **Wait for the helper to finish.** The helper copies `os.ldr`, the optional pad file, and `base.pack` to the device, re-lists the disk to confirm it matches the plan row-for-row, and verifies every written file's SHA-256. When finished, the helper prints `READY TO WRITE` and the page displays **Ready to write**.
 
 Nothing is uploaded anywhere—all patching runs locally in your browser. The page and the helper write nothing to the unit except `os.ldr`, the pad file, and `base.pack`, and take nothing off it except a copy of your firmware file, the log files (moved into the working folder), old pad files, and staged files in `user/pkin`.
@@ -102,7 +102,7 @@ Restoring stock firmware (step 5's second option) installs no packs.
 | `1.7.3 stock (4 need base)` | Loader is active, but `base.pack` is missing. Copy `builder/base.pack` into `packs/` (on macOS, rerun the install). |
 | `1.7.3` or `1.7.3+1` (nothing after) | Loader is not installed. Expected after restoring stock firmware; on a fresh install, this means the write did not take effect. |
 
-If small text showing a source filename and line number (`rsi.c` and a line number) appears instead of step 3, the write aborted before modifying the active firmware. Power off and boot normally—your previous firmware is untouched, though the abort erases the device's backup firmware slot (another reason to keep your stock backup from rule 1). Restart from step 1 to try again.
+If small text showing a source filename and line number (`rsi.c` and a line number) appears instead of step 3, the write aborted before modifying the active firmware. Your previous firmware is untouched, though the abort erases the device's backup firmware slot (another reason to keep your stock backup from rule 1). Press **the write stopped** in step 7 of the install page, power off, and restart from step 1 in the same browser. A plan that stopped is likely to stop again, so after a stop the page aims the write at another of four places, one place further for each stop you report there; a later install of the same OP-1 in that browser starts at the place that last worked. If it stops at all four, stop trying and [open an issue](https://github.com/LaP0573/open-field/issues/new/choose) with `plan.json`, the `helper-….log` files and the two listings from your working folder.
 
 You can leave the pad file on disk after flashing; future installs remove it automatically before calculating placement. Never add or delete files between `READY TO WRITE` and flashing.
 
@@ -165,6 +165,43 @@ Since open-field 0.14, packs can register custom settings inside the device's sy
 
 The base stores pack settings in `user/pf/.options` (never modifying stock settings files) and restores them on boot. **A change made in the last second or two before you power off is lost**, so wait a moment before turning off the device. Deleting a pack preserves its saved settings if you reinstall it later.
 
+## Your packs on the unit
+
+From open-field 0.56 on, the unit lists its own packs. Hold **shift** and press **COM**, press **T1** for the settings, turn the **blue** knob to **PACKS** and press the **ochre** knob on **ALL PACKS**.
+
+- Turn the **blue** knob to go through the list. Beside each pack: what it is, its version, who made it, how big it is.
+- Turn the **ochre** knob to jump by first letter.
+- Press the **blue** knob to read the pack's manual.
+- **T1** goes back to the settings. Synth, drum, tape, mixer and the other screen keys leave as they do anywhere.
+
+The descriptions and the manuals come from the install page. It sends them with every pack it installs or updates. The packs that were on your unit before show up on the page as updates shortly after you connect: press **update all ↑**. If more show up after that, update again. A pack you copied over by hand gets its description and manual the same way, as long as the install page lists it. A pack the install page doesn't list shows its name, version and size only.
+
+### Reading a manual
+
+The first screen names the pack and says how many chapters its manual has. From there:
+
+- **T2** and **T3** go a page down and up, **T1** and **T4** to the chapter before and after.
+- The **blue** or the **red** knob moves a line at a time.
+- Press the **ochre** knob to go back to the list.
+
+A manual is the one its maker wrote for the install page, laid out again for this screen. Not every pack has one.
+
+To have the manuals on paper instead, connect your OP-1 to the install page and press **print the manuals** in the packs section. It puts the manuals of the packs on your unit into one document, which your browser prints or saves as a PDF. Tick **text only** to save ink.
+
+### The manual you were reading, from any screen
+
+Tap **shift** twice, quickly. The manual you last read comes up where you left it, over whatever you were doing. Tap **shift** twice again and you're back on the very screen you left, as you left it. Before you've read any manual, the list comes up instead.
+
+Pin the manuals you keep going back to: press the **grey** knob on a manual, or on its pack in the list. While you read, turn the **grey** knob to go from one pinned manual to the next.
+
+If two taps of **shift** get in your way, **MANUAL KEY** in the settings' **PACKS** list changes the shortcut to **help** + **COM** (hold **help**, press **COM**), or switches it off.
+
+### Removing packs
+
+In the list, press the **red** knob on each pack you want gone: its name turns red. Press it again to keep the pack. Then press **T4**. The unit asks the same question a change from the install page brings up: **T1** removes the packs and restarts, **T2** leaves everything as it was.
+
+Only the pack itself goes. What it kept on the unit (its sounds, its settings, a sample bank) stays, so putting the pack back later brings all of it back. open-field's own base isn't in the list: update or remove it from the install page.
+
 ## The safe start
 
 Hold the **help** key while powering on until the boot screen appears. The loader skips all packs for that boot and displays `1.7.3 stock (help key)` (or `1.7.3+1 stock (help key)`).
@@ -190,6 +227,14 @@ Option 3 carries the same flashing risk as initial installation and has not been
 - **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). The active firmware is untouched, though the spare firmware slot is cleared.
 - **The device does not boot after flashing.** Hold **COM** while powering on—the bootloader is separate from the OS and should still open. From there, restore your backed-up stock `os.ldr` using option 3 above. (This recovery path has not been tested on a non-booting unit.)
 - **macOS/Linux helper cannot open the USB device.** Another program has claimed it. On macOS, quit Image Capture, Photos, OpenMTP, and Android File Transfer. On Linux, unmount the OP-1 in your file manager; if permissions fail, add the udev rule printed by the helper. Then re-run the helper command.
+
+  If a Mac still refuses it (the helper already ends `ptpcamerad` and `icdd` and retries for about ten seconds), keep those two services down while the helper runs, all in the same Terminal window. First start this loop, which ends them five times a second:
+
+  ```
+  ( while true; do killall -9 ptpcamerad icdd 2>/dev/null; sleep 0.2; done ) &
+  ```
+
+  Then re-run the helper command. When the helper has finished, run `kill %1` to stop the loop.
 - **Linux with KDE Plasma: the helper still cannot open the USB device.** Plasma's media service grabs the OP-1 as soon as it appears, so the helper cannot have it. The fix an owner reported: a udev rule that keeps the desktop's MTP services off the OP-1, then stopping `kiod6` (`kiod5` on Plasma 5). This command writes the rule to `/etc/udev/rules.d/71-op1-no-desktop-mtp.rules`:
 
   ```
@@ -197,7 +242,25 @@ Option 3 carries the same flashing risk as initial installation and has not been
   ```
 
   Then run `sudo udevadm control --reload` and `kquitapp6 kiod6 || pkill kiod6` (on Plasma 5: `kquitapp5 kiod5 || pkill kiod5`), unplug the cable and plug it in again, and re-run the helper command.
+- **Linux: the install page fails or stalls on large packs, and small ones go through.** On Linux the browser's MIDI passes through the kernel's `snd-seq-midi` module, whose output buffer holds 4,096 bytes by default. The page's data messages are larger, and the kernel drops what doesn't fit: the page then sees pieces with no answer, short pieces, or files the unit removes at its check. To confirm, look for `ALSA: seq_midi: MIDI output buffer overrun` in the kernel log:
+
+  ```
+  journalctl -k | grep seq_midi
+  ```
+
+  To raise the buffer until the next restart, then unplug the OP-1 and plug it in again:
+
+  ```
+  echo 65536 | sudo tee /sys/module/snd_seq_midi/parameters/output_buffer_size
+  ```
+
+  To keep it across restarts:
+
+  ```
+  echo "options snd-seq-midi output_buffer_size=65536" | sudo tee /etc/modprobe.d/snd-seq-midi.conf
+  ```
 - **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.
 - **A pack misbehaves.** Boot with **help** held, delete the pack, and reboot.
+- **A pack is still there after you deleted its folders.** A pack is its `.pack` file in `packs/` (`user/pk/` in bootloader drive mode). Deleting the folders it made does not remove it: delete the file, or take it off on the install page, then reboot.
 - **Boot screen shows `stock (4 need base)`.** `base.pack` is missing from `packs/`. Copy `builder/base.pack` into `packs/` (or re-run the install on macOS) and reboot.
 - **Boot screen shows `(1 left out)`.** One or more packs failed to load (e.g., corrupted copy or incompatible base version); all other packs still run. Check the device log for details ([docs/methods.md](methods.md#11-the-log)). Since open-field 0.16, disk mode exposes logs in `logs/`, or click **save logs** on the connected install page to download the last three boot logs as a `.zip` (works on macOS too). When reporting bugs, quote only the relevant lines—never attach full log files.

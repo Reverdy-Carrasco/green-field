@@ -1996,10 +1996,36 @@ static u32 may_build(Extra* x, u32 sound, const BuildKey& key) {
     return build_takes(x, sound, build_room(sound, key));
 }
 
-static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2) {
+// Base 77: PERFS's stack (module/build_b75_usage.cpp). Before the live render the phase word says the live render runs,
+// so that a pack's part timed in it is placed there; after it, the block's split is taken: the live sound, and each
+// extra's sound and last block when the extras ran in this one (`extras`), else none. Not on the PC's build of this
+// unit, whose tests stand in for neither.
+#ifndef OP1F_HOST
+extern "C" void op1f_usage_live() OP1F_NAMED("op1f_usage_live");
+extern "C" void op1f_usage_block(u32 live, u32 n, const u32* sounds, const u32* costs) OP1F_NAMED("op1f_usage_block");
+#define USAGE_LIVE() op1f_usage_live()
+#define USAGE_BLOCK(live, n, sounds, costs) op1f_usage_block(live, n, sounds, costs)
+#else
+#define USAGE_LIVE() ((void)0)
+#define USAGE_BLOCK(live, n, sounds, costs) ((void)(live), (void)(n), (void)(sounds), (void)(costs))
+#endif
+
+static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2, u32 extras_ran = 0) {
+    USAGE_LIVE();
     u32 t = cycles_now();
     u32 answer = live_render(r0, r1, r2);
     live_last = cycles_now() - t;
+    u32 kind = RD32(INSTRUMENT);
+    u32 sounds[OP1F_EXTRAS], costs[OP1F_EXTRAS];
+    u32 n = 0;
+    if (extras_ran)
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
+            if (extras[i].cost_last == 0 || extras[i].sound >= 16u) continue;
+            sounds[n] = extras[i].sound;
+            costs[n] = extras[i].cost_last;
+            ++n;
+        }
+    USAGE_BLOCK(kind == (u32)SYNTH ? (RD32(BUILT_SLOT[SYNTH]) & 7u) : 8u, n, sounds, costs);
     return answer;
 }
 
@@ -2587,10 +2613,10 @@ static u32 render_busy(u32 live, Render live_render, u32 head, u32 rest, u32 r0,
     }
     u32 rendered = 0;
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) rendered |= run_extra(i, live, locked, r0, r1, r2);
-    if (rendered == 0) return live_timed(live_render, r0, r1, r2);
+    if (rendered == 0) return live_timed(live_render, r0, r1, r2, 1u);
 
     clear_words((volatile u32*)BUS, 256u);                                              // the block function cleared it once
-    u32 answer = live_timed(live_render, r0, r1, r2);
+    u32 answer = live_timed(live_render, r0, r1, r2, 1u);
     mix_into((int*)OUT_LEFT, (const int*)sum_left, OUT_WORDS);
     mix_into((int*)OUT_RIGHT, (const int*)sum_right, OUT_WORDS);
     return answer;

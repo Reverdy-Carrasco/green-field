@@ -1,4 +1,12 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Piece 83 (base 85, the door's build 10 still): a removal asked on the unit itself. The base's PACKS page hands the
+// marked pack files to op1f_door_ask_remove from its frame work, and the door asks exactly as after a page's `remove` for
+// each and `commit 01` (the same handlers, under the same claim a message takes), applies after T1 as for a page and
+// restarts at once; T2 or the page's 60 s take the removals back and the page goes at the next frame, no notice. The door
+// takes down only its own page (op1f_top_close_of), never another unit's. op1f_door_remove_asked says where it stands
+// (module/build_r4c_door.h). Every message is answered as before; while the unit's own asking is up a page is answered
+// as while its own is. Line 66.
+//
 // The door's build 10 (2026-12-02, step R37): the door's messages by Bluetooth MIDI too (door_protocol.md section 18).
 // The stub hands the handler's sixth argument, the port (op1f_door_sysex_from): a message not in the USB poll's buffer
 // whose port's top half is 0xb1e0 (BLE_PORT_TOP), F0 7D 4F 46 and at most BLE_LARGEST bytes is handled where it came,
@@ -383,6 +391,13 @@ enum {
     GUARD_ASK_UNITS = 1789, GUARD_RESTART_UNITS = 477,
     BIT_T1 = 1 << 6, BIT_T2 = 1 << 7, KEY_T1 = 6,
     RESTART_CODE = 20, RESTART_DELAY_MS = 1500,     // build 4: every restart 1,500 ms after the answer with status 10 (build 3 200)
+    // Piece 83: a removal asked on the unit itself (op1f_door_ask_remove): its answers and where it stands
+    // (op1f_door_remove_asked), the numbers module/build_r4c_door.h gives the base's units; after its change the restart
+    // is asked at once (the firmware's own 1,500 ms after it), no page being there to ask it
+    ASK_TAKEN = 0, ASK_BUSY = 1, ASK_DISK = 2, ASK_BASE = 3, ASK_NO_FILE = 4, ASK_TOO_MANY = 5, ASK_NAME = 6, ASK_TAPE = 7,
+    ASK_POWER = 8, ASK_SWITCH = 9, ASK_REFUSED = 10, ASK_NOTHING = 11,
+    OWN_NONE = 0, OWN_ASKING = 1, OWN_APPLYING = 2, OWN_DECLINED = 3, OWN_APPLIED = 4, OWN_UNFINISHED = 5,
+    OWN_RESTART_MS = 0,
     FAULTS_SAID = 8, DIR_NAME_AT = 11
 };
 static_assert(8 + BLE_PAYLOAD_MOST + (BLE_PAYLOAD_MOST + 6) / 7 <= BLE_ANSWER_MOST &&
@@ -459,6 +474,21 @@ extern "C" void* op1f_base_picture(const char* name) OP1F_NAMED("op1f_base_pictu
 // which take any document, the door's own too.
 extern "C" void op1f_top_open(void* document, int (*keys)(const Op1fInput* e)) OP1F_NAMED("op1f_top_open");    // base 18's cards unit
 extern "C" void op1f_top_close() OP1F_NAMED("op1f_top_close");
+// Piece 83: the cards unit's close of the top page only while it is this document (base 75), so that the door never
+// takes down another unit's page (PACKS, open again after a declined removal). The door's page goes by it alone.
+extern "C" void op1f_top_close_of(void* document) OP1F_NAMED("op1f_top_close_of");
+#ifdef OP1F_HOST
+// A model of the PC without op1f_top_close_of: the door's close there is the plain close, as before piece 83.
+extern "C" void host_door_top_close_of(void* document) {
+    (void)document;
+    op1f_top_close();
+}
+#if defined(_M_IX86)
+#pragma comment(linker, "/alternatename:_op1f_top_close_of=_host_door_top_close_of")
+#else
+#pragma comment(linker, "/alternatename:op1f_top_close_of=host_door_top_close_of")
+#endif
+#endif
 
 // Build 2, mend A: the door's own copy of the keyboard controller's map, written by the stub at the map handler's store
 // (the door's stubs of base 18, op1f_door_keymap_entry): [0] keys 0 to 31, [1] keys 32 to 63, [2] the object the firmware
@@ -1268,6 +1298,13 @@ static int noted_drop(const char* name) {
     for (u32 i = (u32)at; i + 1 < noted_count; ++i) copy_name(noted[i], noted[i + 1]);
     --noted_count;
     return 1;
+}
+
+// Every removal noted taken back (`remove 02`, and a removal asked on the unit that ended before its change): how many were.
+static u32 noted_forget() {
+    u32 were = noted_count;
+    noted_count = 0;
+    return were;
 }
 
 // base.pack in any capitals: the base, which is never removed, only replaced, and replaced last.
@@ -2486,6 +2523,22 @@ static volatile u32 restart_pending;                    // build 10: a message b
 static volatile u32 restart_ms;                        // the cards' clock when the restart was asked (mend 1)
 static u32 ask_slow, restart_slow;                      // slow_clock() when the asking began and when the restart was asked (mend 3)
 static u32 asking_apply;                                // build 4: the page asks for an apply (commit 01 or 02), not a plain restart
+// Piece 83: a removal asked on the unit itself. own_req: OWN_NONE, OWN_ASKING from its asking until it ends (the apply
+// included), then OWN_DECLINED (it ended before its change: its removals taken back), OWN_APPLIED (the change made) or
+// OWN_UNFINISHED. own_apply: applies_total.asked once it was asked, so that a page's apply after it is never taken for it.
+// Written on the display thread under the claim, and where it ends: the display thread's frame work, or a message's
+// abort and guard, under that message's claim.
+static volatile u32 own_req, own_apply;
+
+// Piece 83: the request of the unit's own ends before its change: its removals taken back as `remove 02` takes them
+// (nothing on the disk has changed). Called on the display thread while the state is still ASKS or APPLYING, before the
+// change that ends it (no message notes or reads a removal in those states, so none is lost), or within a message (abort,
+// the guard) under its claim.
+static void own_decline() {
+    if (own_req != OWN_ASKING) return;
+    noted_forget();
+    own_req = OWN_DECLINED;
+}
 
 static void visit_begins(u32 command, u32 number, u32 length) {
     for (u32* w = (u32*)&visit; w < (u32*)(&visit + 1); ++w) *w = 0;
@@ -2521,6 +2574,8 @@ static void apply_not_begun(u32 why) {
     apply.astate = A_STOPPED;
 }
 
+static void door_top_down();                            // piece 83: the door's page taken down, only while it is the top page
+
 // Mend 3 (the review's finding 4): the limits of the asking and of the restart held against a clock that does not
 // lean on the display thread's frame call. The page asks `status` every 250 ms while the unit asks, so each limit is met
 // within one message of it; the frame call's own limits (60 s, 15 s) come first whenever frames are made.
@@ -2531,7 +2586,8 @@ static void guard() {
             outcome = ENDED_TIME;
             outcome_unsaid = 1;
             apply_not_begun(P_TIME);
-            op1f_top_close();                           // the keys back at once; the page's words go at the next frame
+            own_decline();                              // piece 83: under this message's claim
+            door_top_down();                            // the keys back at once; the page's words go at the next frame
             STOCK_LOG(1, LOG_FILE, 14, "door: the confirm page has asked for more than 75 s by the core's clock and no frame closed it: ended here, outcome 3");
         }
     } else if (s == RESTARTS && restart_asked && now - restart_slow >= (u32)GUARD_RESTART_UNITS) {
@@ -2539,7 +2595,7 @@ static void guard() {
             outcome = ENDED_NO_RESTART;
             outcome_unsaid = 0;                         // said in the status answer as status 0, outcome 7
             restart_asked = 0;
-            op1f_top_close();
+            door_top_down();
             STOCK_LOG(1, LOG_FILE, 15, "door: the restart was asked more than 20 s ago by the core's clock and did not come: the confirm page taken down here, outcome 7");
         }
     }
@@ -2559,8 +2615,7 @@ static DOOR_APART u32 remove_cmd(const u8* args, int count, u32* bytes) {
     u32 form = args[0];
     if (form == 2) {                                    // take every one back
         if (count != 1) return BAD;
-        u32 were = noted_count;
-        noted_count = 0;
+        u32 were = noted_forget();
         out[0] = 0;
         out[1] = (u8)waiting_count;
         out[2] = (u8)were;
@@ -2739,10 +2794,14 @@ static u32 count_after(u32 s) {
 }
 
 // user/pk read for the apply: its pack files (the folders and the other names left out), each file's header.
+static u32 kept_other;                                  // files with a pack's mark of a format other than 3 (an old kind's), counted by kept_list
+static u32 kept_failed;                                 // reads that failed in kept_list: user/pk not opened, a file's size, open or header
+
 static void kept_list() {
-    kept_count = kept_names = kept_more = 0;
+    kept_count = kept_names = kept_more = kept_other = kept_failed = 0;
     u32 names = 0;
     void* dir = STOCK_DIR_OPEN(FOLDER);
+    if (dir == 0) ++kept_failed;
     if (dir != 0) {
         for (;;) {
             const char* entry = (const char*)STOCK_DIR_NEXT(dir);
@@ -2775,6 +2834,7 @@ static void kept_list() {
         f->pack[0] = 0;
         if (folder) continue;
         int size = STOCK_FILE_SIZE(path);
+        if (size < 0) ++kept_failed;                    // listed, but no size: not what the loader read
         if (size < (int)HEADER3) continue;
         u32 head[HEADER3 / 4];
         int got = -1;
@@ -2783,7 +2843,9 @@ static void kept_list() {
             got = STOCK_FILE_READ(head, 1, HEADER3, descriptor);
             STOCK_FILE_CLOSE(descriptor);
         }
+        if (got != (int)HEADER3) ++kept_failed;         // a file of a header's size or more that does not open or read whole
         if (got != (int)HEADER3) continue;              // the loader leaves it out too: no room
+        if (head[0] == 0x4631504fu && head[1] == 0x4b434150u && head[H_FORMAT] != 3) ++kept_other;
         f->takes = header_takes(head, (u32)size) && header_holds(head);
         f->link = head[H_LINK];
         f->foot = foot_of(head);
@@ -2791,6 +2853,48 @@ static void kept_list() {
         f->sum = head[H_CRC];
         pack_name_of(head, f->pack);
     }
+}
+
+// More spare memory (the memory unit, module/build_r5_memory.cpp): the rest of the loader N2's room at this start, from
+// the end of the packs as the loader placed them, worked out as an apply's room is (room_needed) from user/pk as it
+// stands, to the room's end. Asked once, by the memory unit at the base's first frame, on the display thread, behind
+// the door's own frame work of that frame. 1 with `first` and `end` set; 0 when the door cannot say that user/pk is
+// what the loader placed at this start, with `first` set to why (ROOM_REST_*, module/build_r5_memory.cpp names them):
+// not under N2, a message or an apply under way, a start that finished or failed an apply cut short (user/pk changed
+// since the loader read it), more entries than the door counts, a file of another format (an old kind's pack takes the
+// room from its first byte), a read that failed in the walk (user/pk not opened, or a pack file's size, open or header
+// read: the loader read it at this start, so the walk would leave out a pack that is placed), or a set larger than the
+// room. The memory unit also takes the end of every card's pack, so a pack without a card is what this covers.
+enum { ROOM_REST_LOADER = 1, ROOM_REST_BUSY = 2, ROOM_REST_APPLY = 3, ROOM_REST_ENTRIES = 4, ROOM_REST_FORMAT = 5, ROOM_REST_READ = 6,
+       ROOM_REST_ROOM = 7 };
+extern "C" int op1f_door_room_rest(unsigned* first, unsigned* end) OP1F_NAMED("op1f_door_room_rest");
+extern "C" int op1f_door_room_rest(unsigned* first, unsigned* end) {
+    limits_take();
+    *first = loader_generation < 2 ? (u32)ROOM_REST_LOADER
+           : busy || !note_looked || state != (u32)IDLE || tstate != (u32)T_NONE ? (u32)ROOM_REST_BUSY
+           : apply.moves_n != 0 || apply.found == (u32)N_FINISHING || apply.found == (u32)N_FAILED ? (u32)ROOM_REST_APPLY : 0u;
+    if (*first != 0) return 0;
+    kept_list();
+    *first = kept_more ? (u32)ROOM_REST_ENTRIES : kept_other ? (u32)ROOM_REST_FORMAT : kept_failed ? (u32)ROOM_REST_READ : 0u;
+    if (*first != 0) return 0;
+    u32 total = kept_count, sorted = 0;
+    for (u32 e = 0; e < total; ++e) {                   // as commit sorts them, the moves none
+        u32 at = sorted++;
+        while (at > 0 && before(e_name(e), e_name(set_order[at - 1]))) {
+            set_order[at] = set_order[at - 1];
+            --at;
+        }
+        set_order[at] = e;
+    }
+    set_groups(total);
+    u32 needed = room_needed(0);
+    if (needed > pack_room) {
+        *first = ROOM_REST_ROOM;
+        return 0;
+    }
+    *first = pack_base + needed;
+    *end = pack_base + pack_room;
+    return 1;
 }
 
 // ---- the review's S-5: a pack that sorts before base.pack and offers a name the base offers, or changes a place of
@@ -2904,6 +3008,11 @@ static u32 apply_refusals[Q_KINDS];
 static struct {
     u32 asked, refused, stopped, made, removed, moved;
 } applies_total;
+
+// Piece 83: the apply asked last is the unit's own request (a page's apply since it is not).
+static int own_now() {
+    return own_req != (u32)OWN_NONE && own_apply == applies_total.asked;
+}
 
 static void apply_refuse(u32 kind, u32 status, u32 reason, const char* name) {
     ++applies_total.refused;
@@ -3351,6 +3460,7 @@ static DOOR_APART void message(u32 buffer, int length) {
                         outcome = ENDED_ABORT;
                         outcome_unsaid = 1;
                         apply_not_begun(P_ABORT);
+                        own_decline();                  // piece 83: a request of the unit's own, under this message's claim
                         ended |= 2;
                     }
                     if (end_transfer(X_ABORT)) ended |= 4;
@@ -3653,6 +3763,7 @@ static void apply_stop(u32 ms, u32 why, const char* text, const char* name) {
     ++applies_total.stopped;
     STOCK_LOG(1, LOG_FILE, 40, "door: the apply STOPPED before any change: %s%s%s; nothing changed, the files still wait",
               name[0] ? name : "", name[0] ? " " : "", text);
+    own_decline();                                      // piece 83: still APPLYING, where no message touches a removal noted
     if (change(APPLYING, IDLE)) page_stopped(ms);
 }
 
@@ -3661,6 +3772,7 @@ static void apply_stop(u32 ms, u32 why, const char* text, const char* name) {
 static void apply_unfinished(const char* what, const char* folder, const char* name, int answered, int size, int target) {
     apply.outcome = P_FAILED;
     apply.astate = A_UNFINISHED;
+    if (own_req == OWN_ASKING) own_req = OWN_UNFINISHED;   // piece 83: the unit's own request, not finished
     if (apply.finishing) {
         note_aside(NOTE_FAILED_PATH);
         apply.found = N_FAILED;
@@ -3944,6 +4056,7 @@ static DOOR_APART void end_step(u32 ms) {
     apply.astate = A_DONE;
     apply_name("");
     ++applies_total.made;
+    if (own_req == OWN_ASKING) own_req = OWN_APPLIED;   // piece 83: the unit's own request made its change
     if (apply.finishing) {
         // The coordinator's ruling of 2026-11-20: as after an apply's change, the next message answered status 10 and
         // the restart 1,500 ms after it, or 5 s with no message (the plan said 1,500 ms with no message waited for).
@@ -4118,6 +4231,12 @@ static struct {
     u32 keys_at_up, turns_at_up, t1_at_up;
     u32 reports_at_up;                                  // build 2: the keyboard's reports when the page went up
 } page;
+
+// Piece 83: the door's page taken down only while it is the top page: another unit's page that came up since (PACKS,
+// open again after a declined removal of the unit's own) stays. Every place the door takes its page down comes here.
+static void door_top_down() {
+    if (page.document) op1f_top_close_of(page.document);
+}
 
 // The top page's key function: everything is taken while the page is up; a T1 event with the key not held in the
 // keyboard's map is counted (a T1 posted by MIDI). The input threads: it counts and calls nothing.
@@ -4666,6 +4785,10 @@ static void close_page(u32 ms, u32 why) {
     page.closing_shown = CANCELLED_SHOWN_MS;
     page.why = why;
     if (!page.document) return;
+    if (own_now() && own_req == OWN_DECLINED) {        // piece 83: the owner declined on the unit: the page goes at the next frame, no notice
+        page.closing_shown = 0;
+        return;
+    }
     if (asking_apply) {                                 // an apply's page: nothing changed (or the restart did not come), three seconds
         page.closing_shown = STOPPED_SHOWN_MS;
         CardView v;
@@ -4897,7 +5020,7 @@ extern "C" void op1f_door_frame(u32 ms) {
     long_visit(ms);
     if (page.up && page.closing) {                     // `cancelled` (or `nothing changed`) shown: the page goes after it
         if (ms - page.closing_since < page.closing_shown) return;
-        op1f_top_close();
+        door_top_down();
         page.up = 0;
         page.closing = 0;
         said_closed(ms);
@@ -4907,6 +5030,7 @@ extern "C" void op1f_door_frame(u32 ms) {
     if (s == ASKS) {
         if (!page.up) {
             if (!page_up(ms)) {
+                own_decline();                          // piece 83: before the state leaves ASKS (own_decline says why)
                 if (change(ASKS, IDLE)) {
                     outcome = ENDED_NO_PAGE;
                     outcome_unsaid = 1;
@@ -4921,6 +5045,7 @@ extern "C" void op1f_door_frame(u32 ms) {
         }
         u32 up_for = ms - page.since;
         if (up_for >= (u32)ASK_MS) {
+            own_decline();                              // piece 83: before the state leaves ASKS
             if (change(ASKS, IDLE)) {
                 outcome = ENDED_TIME;
                 outcome_unsaid = 1;
@@ -4943,6 +5068,7 @@ extern "C" void op1f_door_frame(u32 ms) {
             u32 map = op1f_door_keys[KEYS_COUNT] != 0 ? op1f_door_keys[KEYS_LOW] : 0u;
             if ((map & BIT_T2) == 0) page.clear_t2 = 1;
             else if (page.clear_t2) {
+                own_decline();                          // piece 83: before the state leaves ASKS
                 if (change(ASKS, IDLE)) {
                     outcome = ENDED_T2;
                     outcome_unsaid = 1;
@@ -4996,8 +5122,10 @@ extern "C" void op1f_door_frame(u32 ms) {
     if (s == RESTARTS) {
         if (restart_from_apply) {                       // build 4: after an apply's change, its test stop, or a start that finished
             if (page.up && page.document) apply_words(RESTARTS);
-            if (!restart_asked && ms - apply.changed_ms >= (u32)AFTER_CHANGE_MS) {
-                ask_restart_here(ms, apply.finishing ? "no message came within 5 s of the start's finishing" : "no message came within 5 s of the change");
+            int own = own_now() && own_req == OWN_APPLIED && !apply.finishing;   // piece 83: no page to ask it: at once
+            if (!restart_asked && ms - apply.changed_ms >= (own ? (u32)OWN_RESTART_MS : (u32)AFTER_CHANGE_MS)) {
+                ask_restart_here(ms, own ? "the removal asked on the unit itself is made" :
+                                 apply.finishing ? "no message came within 5 s of the start's finishing" : "no message came within 5 s of the change");
             } else if (restart_asked && ms - restart_ms >= (u32)RESTART_WAIT_MS) {
                 if (change(RESTARTS, IDLE)) {
                     outcome = ENDED_NO_RESTART;
@@ -5027,6 +5155,106 @@ extern "C" void op1f_door_frame(u32 ms) {
         return;
     }
     if (page.up) close_page(ms, outcome ? outcome : (u32)ENDED_ABORT);   // ended from main_task (abort, the guard)
+}
+
+// ---------------------------------------------------------------- piece 83: a removal asked on the unit itself
+
+// The base's PACKS page hands the door the pack files the owner marked, from its frame work on the display thread, and
+// the door asks as if a page had sent `remove` for each and then `commit 01`: the same handlers (remove_cmd, then
+// commit_apply), so the same checks, the same page, the same apply with its note and its finishing after a cut. They run
+// here, on the display thread, under the claim a message takes (door_claim): a message that comes meanwhile is dropped
+// unanswered and counted, as one by the other way is, and the frame keeps its hands off the files while a message holds
+// it. Nothing is answered over MIDI. After T1 the apply runs as for a page, and the restart is asked once its change is
+// made (OWN_RESTART_MS); after T2, the page's 60 s, a page's abort or an apply stopped before any change, the removals
+// noted are taken back (own_decline) and nothing on the disk has changed.
+static const char* const ASK_TEXT[] = {
+    "taken: the page asks", "busy: a transfer, files waiting, a page's removals, an asking or apply, a page within 10 s, the start",
+    "the disk mode is open", "base.pack is never removed", "no such file in user/pk", "too many", "not a pack file's name",
+    "the tape moves", "the unit is being switched off", "a message of the firmware's 0x66 service came: switch off and on",
+    "refused by the apply's checks (line 37 says why)", "nothing asked"
+};
+static u32 ask_lines = FAULTS_SAID;
+
+// remove_cmd's and commit_apply's answers in the words of op1f_door_ask_remove.
+static u32 ask_of_remove(u32 status, u32 bytes) {
+    if (status == NOT_READY) return ASK_POWER;
+    if (status == ORDER) return bytes == 1 && out[0] == 2 ? (u32)ASK_BUSY : (u32)ASK_DISK;
+    if (status == REFUSED && bytes == 1 && out[0] == 1) return ASK_BASE;
+    if (status == UNREADABLE) return ASK_NO_FILE;
+    if (status == NO_ROOM) return ASK_TOO_MANY;
+    return ASK_NAME;
+}
+
+static u32 ask_of_commit(u32 status, u32 bytes) {
+    if (status == NOT_READY) return bytes == 1 && out[0] == 3 ? (u32)ASK_SWITCH : power_popup() ? (u32)ASK_POWER : (u32)ASK_BUSY;
+    if (status == ORDER) return bytes == 0 ? (u32)ASK_DISK : (u32)ASK_REFUSED;
+    if (status == TAPE) return ASK_TAPE;
+    if (status == ASKING) return ASK_BUSY;
+    return ASK_REFUSED;
+}
+
+// Under the claim: the door idle and nothing of a page's under way or noted, then each name noted by remove_cmd's form
+// 00 and the apply asked by commit_apply; any refusal takes back what was noted.
+static DOOR_APART u32 ask_under_claim(const char* const* names, u32 count) {
+    if (state != (u32)IDLE || tstate != (u32)T_NONE || visit_on || waiting_count != 0 || noted_count != 0 || !note_looked ||
+        !start_settled || folder_state != (u32)F_READY)
+        return ASK_BUSY;
+    if (RD32(DISK_OPEN) != 0) return ASK_DISK;
+    u32 bytes = 0, status;
+    for (u32 i = 0; i < count; ++i) {
+        u8 args[1 + NAME_MOST + 1];                     // the form, then the name: one byte past the most refuses it
+        u32 n = 0;
+        args[0] = 0;
+        if (names[i])
+            for (; n <= (u32)NAME_MOST && names[i][n]; ++n) args[1 + n] = (u8)names[i][n];
+        status = remove_cmd(args, (int)(1 + n), &bytes);
+        if (status != DONE) {
+            u32 why = ask_of_remove(status, bytes);
+            noted_forget();
+            return why;
+        }
+    }
+    status = commit_apply(0, &bytes);
+    if (status != DONE) {
+        u32 why = ask_of_commit(status, bytes);
+        noted_forget();
+        return why;
+    }
+    own_apply = applies_total.asked;                    // set before the claim goes: a message sees ASKS only after it
+    own_req = OWN_ASKING;
+    return ASK_TAKEN;
+}
+
+// The names of pack files of user/pk (as `remove` takes them), from the display thread's frame work: 0 (ASK_TAKEN) when
+// the door's page is coming up, else the reason (module/build_r4c_door.h).
+extern "C" int op1f_door_ask_remove(const char* const* names, unsigned count) OP1F_NAMED("op1f_door_ask_remove");
+extern "C" int op1f_door_ask_remove(const char* const* names, unsigned count) {
+    limits_take();
+    u32 why;
+    if (names == 0 || count == 0) why = ASK_NOTHING;
+    else if (count > (u32)REMOVALS_MOST) why = ASK_TOO_MANY;
+    else if (!door_claim()) why = ASK_BUSY;
+    else {
+        why = ask_under_claim(names, count);
+        busy = 0;
+    }
+    if (why == (u32)ASK_TAKEN || ask_lines) {
+        if (why != (u32)ASK_TAKEN) --ask_lines;
+        const char* first = names && count && names[0] && length_of(names[0], NAME_MOST) <= (u32)NAME_MOST ? names[0] : "-";
+        STOCK_LOG(why == (u32)ASK_TAKEN ? 3 : 1, LOG_FILE, 66, "door: removal of %u pack(s) asked on the unit, the first %s: %s",
+                  count, first, ASK_TEXT[why]);
+    }
+    return (int)why;
+}
+
+// Where the unit's own request stands (module/build_r4c_door.h): none, asking, applying, declined (nothing changed:
+// T2, 60 s, a page's abort, or the apply stopped before any change), applied (the restart asked), or not finished.
+extern "C" int op1f_door_remove_asked() OP1F_NAMED("op1f_door_remove_asked");
+extern "C" int op1f_door_remove_asked() {
+    if (!own_now()) return OWN_NONE;
+    u32 r = own_req;
+    if (r != (u32)OWN_ASKING) return (int)r;
+    return state == (u32)ASKS ? OWN_ASKING : OWN_APPLYING;
 }
 
 #ifdef OP1F_HOST

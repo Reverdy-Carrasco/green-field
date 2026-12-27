@@ -33,7 +33,8 @@
  *
  *   0x8c0c348c  the tape's load (this, flag), its first eight bytes, as the profile holds them
  *                                                                                                     -> op1f_keeps_tape_load
- *       The stub keeps the caller's RETS and the flag, points RETS at its own continuation and goes into the
+ *       The stub first calls op1f_tape_ask_loading(flag) (module/build_b83_tape_asks.cpp), the caller's RETS, the
+ *       object and the flag on the stack over it. Then it keeps the caller's RETS and the flag, points RETS at its own continuation and goes into the
  *       firmware through its room (the eight bytes the entry displaced, copied there by the base with a jump back
  *       behind them); the firmware's own return comes back to the continuation with the stack as it was at the
  *       entry, which calls op1f_keeps_tape_loaded(flag) with the twelve bytes of argument space and returns the
@@ -134,6 +135,16 @@ op1f_keeps_tape_save_stub:
 .global op1f_keeps_tape_load
 .type op1f_keeps_tape_load, @function
 op1f_keeps_tape_load:
+    [--SP] = RETS;
+    [--SP] = R0;                            /* the firmware's object */
+    [--SP] = R1;                            /* the flag */
+    R0 = R1;
+    SP += -12;
+    CALL op1f_tape_ask_loading;             /* void (int flag): what a pack asked for this load, before the firmware reads it */
+    SP += 12;
+    R1 = [SP++];
+    R0 = [SP++];
+    RETS = [SP++];
     P2.H = op1f_keeps_load_state;
     P2.L = op1f_keeps_load_state;
     R2 = RETS;

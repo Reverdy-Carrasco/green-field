@@ -27,5 +27,8 @@
   "beta": {
     "follow": "beta"
   },
-  "report": "https://github.com/hasis/field-packs-releases/issues"
+  "report": "https://github.com/hasis/field-packs-releases/issues",
+  "manual": {
+    "path": "packs/cherd/MANUAL.md"
+  }
 }

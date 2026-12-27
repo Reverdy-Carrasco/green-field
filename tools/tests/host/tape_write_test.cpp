@@ -118,6 +118,8 @@ extern "C" void mock_chunks_stale(int from, int to) { note("stale %d %d", from, 
 extern "C" void mock_edges_stale(int from, int to, int in, int out, u32 tracks) { note("edges %d %d %d %d %u", from, to, in, out, tracks); }
 extern "C" void mock_wake() { ++wakes; }
 
+static int ask_busy;                                     // a pack's ask for a tape (module/build_b83_tape_asks.cpp): 1 while one waits or runs
+extern "C" int op1f_tape_ask_busy(void) { return ask_busy; }
 #include "../../../module/build_b71_tape_capture.cpp"
 #include "../../../module/build_b72_tape_write.cpp"
 
@@ -436,6 +438,10 @@ int main() {
     CHECK(state(&a) == OP1F_TAPE_WRITE_DONE);
     op1f_tape_write_end(&a);
     CHECK(state(&a) == OP1F_TAPE_WRITE_NONE);
+    ask_busy = 1;                                        // a tape asked for by a pack waits or runs: both takes BUSY
+    CHECK(op1f_tape_write(&a, &w) == OP1F_TAPE_WRITE_BUSY && strstr(last_line, "a tape a pack asked for waits or runs") && state(&a) == OP1F_TAPE_WRITE_NONE);
+    CHECK(op1f_tape_capture(&b, &c) == OP1F_TAPE_CAPTURE_BUSY && strstr(last_line, "a tape a pack asked for waits or runs"));
+    ask_busy = 0;
 
     // ---- an end while the key thread writes: the write runs to its end, WAITING until then, NONE after it
     undo_at(2);

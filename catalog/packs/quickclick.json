@@ -1,0 +1,28 @@
+{
+  "id": "quickclick",
+  "author": "JohnnosRepos",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Shift + metronome switches the stock metronome off and back on from any screen, keeping your level. Shift + orange click on tempo too.",
+  "repository": "https://github.com/JohnnosRepos/op1-field-packs",
+  "follow": "main",
+  "path": "quickclick/quickclick.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "quickclick/picture.png"
+  },
+  "changes": {
+    "path": "quickclick/changes.json"
+  },
+  "manual": {
+    "path": "quickclick/manual.md"
+  },
+  "beta": {
+    "follow": "next"
+  }
+}

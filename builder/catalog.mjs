@@ -168,12 +168,13 @@ export function readListing(data, firmware) {
     throw new Error("the listing of packs is not in form");
   }
   const dates = data.listed && typeof data.listed === "object" && !Array.isArray(data.listed) ? data.listed : {};
-  const offered = new Map(), heldBack = new Set();
+  const offered = new Map(), heldBack = new Set(), retired = new Map();   // retired: id in small letters -> {id, note}
   const problems = [];
   let base = null, otherFirmware = 0;
   for (const entry of data.packs) {
     if (!entry || typeof entry !== "object") continue;
     if (entry.status === "bundled" && entry.id === "base") { base = entry; continue; }
+    if (entry.status === "retired" && typeof entry.id === "string") retired.set(entry.id.toLowerCase(), { id: entry.id, note: typeof entry.note === "string" ? entry.note : "" });
     if (entry.status !== "listed") continue;
     const follows = entry.follow !== undefined, waiting = follows && !taken(entry);      // waiting: a followed file not taken
     const fine = idOk(entry.id) && REPOSITORY.test(entry.repository ?? "") && (follows ? branchOk(entry.follow) : COMMIT.test(entry.commit ?? "")) && pathOk(entry.path) &&
@@ -211,7 +212,7 @@ export function readListing(data, firmware) {
   for (const entry of stable) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
   const labels = new Map(categories.map((c) => [c.key, c.label]));
   const bundles = readBundles(data, stable, problems);
-  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged, bundles };
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged, bundles, retired };
 }
 
 // ---- bundles: a named list of packs, offered in one press ----
@@ -595,6 +596,10 @@ export function entryForSha(listing, sha) {
 
 // The one load from another site: a file of a repository at a commit or a followed branch's head (rawLink, pictureLink).
 const fetchRaw = (url, options) => fetch(url, options);
+// The same with an end: what has not come whole after MANUAL_LATE milliseconds counts as failed. The page gives it to
+// downloadManual and downloadManualPicture for its manuals, so that nothing waits for one without end.
+export const MANUAL_LATE = 40000;
+export const fetchInTime = (url, options) => fetchRaw(url, { ...options, signal: AbortSignal.timeout(MANUAL_LATE) });
 
 // The bytes the host answers for `url`, or an error that says what went wrong (the caller names the pack). With
 // `most`, a file the host says is larger is refused before it is read.
@@ -1069,7 +1074,8 @@ export async function downloadChanges(entry, get = fetchRaw) {
 // repository, read where its notes file is read (the head of the branch it follows, or of the default branch), so its
 // author changes it without a pull request here. The page reads it into a tree (manual.mjs: readManual) and draws only
 // that; the pictures it names come from the same repository at the same place, each held to the PNG signature and its
-// size. No entry needs a manual.
+// size. No entry needs a manual. Beside its path it may name `unit`, a second file in the same format made for the
+// unit's own screen (unitManualPath, downloadUnitManual; unit-notes.mjs lays it out); the page's panel shows `path`'s.
 
 export { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
   MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST };
@@ -1089,29 +1095,61 @@ export function manualPath(entry) {
   return filePathOk(m.path, /\.md$/i) ? m.path : null;
 }
 
+// The path of the manual laid out for the unit's own screen: the entry's `unit` path when it names one in form (a
+// second file in the manual's format, `manual: {path, unit}`, judged as `path` is), else its manual's path, else null.
+// The install page's own panel always shows `path`'s.
+export function unitManualPath(entry) {
+  const m = entry && entry.status === "listed" ? entry.manual : null;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  return filePathOk(m.unit, /\.md$/i) ? m.unit : manualPath(entry);
+}
+
 // Where a listed entry's manual is read: the head of the branch a followed entry follows, the head of the default
-// branch (HEAD) for a pinned one, never its commit.
+// branch (HEAD) for a pinned one, never its commit. The unit's manual is read at the same place.
 function manualPlace(entry) {
   const found = REPOSITORY.exec(entry.repository);
-  if (!found || !manualPath(entry)) throw new Error(entry.id + ": no manual in form");
+  if (!found || !(manualPath(entry) || unitManualPath(entry))) throw new Error(entry.id + ": no manual in form");
   return RAW + found[1] + "/" + found[2] + "/" + (entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD") + "/";
 }
 
 // The link of a listed entry's manual (built as changesLink builds its notes file's).
 export function manualLink(entry) {
-  return manualPlace(entry) + manualPath(entry).split("/").map(encodeURIComponent).join("/");
+  const path = manualPath(entry);
+  if (!path) throw new Error(entry.id + ": no manual in form");
+  return manualPlace(entry) + path.split("/").map(encodeURIComponent).join("/");
 }
 
-// A listed entry's manual, downloaded from its repository (manualLink) and read (readManual): the tree, or an error
-// that names the pack when the file cannot be had, is larger than MANUAL_LARGEST or is not UTF-8 text.
-export async function downloadManual(entry, get = fetchRaw) {
-  const url = manualLink(entry);
+// The link of the manual laid out for the unit (unitManualPath), at the manual's place.
+export function unitManualLink(entry) {
+  const path = unitManualPath(entry);
+  if (!path) throw new Error(entry.id + ": no manual in form");
+  return manualPlace(entry) + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// A manual file's bytes from `url`, held to MANUAL_LARGEST bytes and UTF-8: {bytes, text}, or an error naming the pack.
+async function manualFileAt(entry, url, get) {
   let bytes;
   try { bytes = await fileAt(url, get, MANUAL_LARGEST, " for its manual"); } catch (e) { throw new Error(entry.id + ": the manual " + e.message); }
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { throw new Error(entry.id + ": the manual is not UTF-8 text"); }
+  return { bytes, text };
+}
+
+// A listed entry's manual, downloaded from its repository (manualLink) and read (readManual): the tree, or an error
+// that names the pack when the file cannot be had, is larger than MANUAL_LARGEST or is not UTF-8 text.
+export async function downloadManual(entry, get = fetchRaw) {
+  const { text } = await manualFileAt(entry, manualLink(entry), get);
   return readManual(text, manualPath(entry));
+}
+
+// The manual laid out for the unit (unitManualPath: its `unit` file, else its manual), downloaded and held as
+// downloadManual holds one: {tree, bytes, path}, the tree read against the file's own folder, the file's bytes (the
+// notes file's tag is their CRC-32) and its path in the repository; or an error that names the pack.
+export async function downloadUnitManual(entry, get = fetchRaw) {
+  const path = unitManualPath(entry);
+  const { bytes, text } = await manualFileAt(entry, unitManualLink(entry), get);
+  return { tree: readManual(text, path), bytes, path };
 }
 
 // The link of one picture of an entry's manual: `path` a repository path as readManual gives it (parts in form, ending

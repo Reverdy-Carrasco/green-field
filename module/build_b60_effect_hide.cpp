@@ -30,6 +30,9 @@
 // sound's list, the mixer's for the master's), from the place: no line logged, nothing of a runtime. Compiled for the
 // PC with OP1F_HOST defined, by a harness (tools/tests/host/effect_hide_test.cpp) that defines the stand-ins named
 // below before it takes this file in.
+//
+// Base 86: the rows of every other list the place sees go to the sequencers' unit (op1f_seq_hide_row,
+// module/build_r6_seq.cpp), which passes by the row of a sequencer for the drum only in the synth's list of sequencers.
 
 #include "build_r6e_card.h"
 
@@ -54,6 +57,8 @@ extern "C" volatile unsigned mock_effects_registered;
 extern "C" volatile unsigned op1f_effects_registered OP1F_NAMED("op1f_effects_registered");   // the effects unit's
 #define EFFECTS_REGISTERED() (op1f_effects_registered)
 #endif
+
+extern "C" const char* op1f_seq_hide_row(u32 rows, const void* type) OP1F_NAMED("op1f_seq_hide_row");   // base 86: the sequencers' unit's
 
 static const char LOG_FILE[] = "../src/main/op1f_effect_hide.cpp";
 enum { TYPES = OP1F_EFFECT_TYPES, JOINS = OP1F_EFFECT_HIDE_JOINS, VOCODER = 8, FAZER = 10, NAME = 12 };
@@ -155,11 +160,12 @@ static int same(const char* a, const char* b) {
 }
 
 // At the place, for each row of every list the walk makes: the name to hand the walk's comparison so that it passes
-// the row by (the row's own type), or 0 to let the walk go on as the firmware's loads say. Only the effect list's rows,
-// only the unit's effects some joined function hides.
+// the row by (the row's own type), or 0 to let the walk go on as the firmware's loads say. Of the effect list's rows
+// only the unit's effects some joined function hides; any other list's rows are the sequencers' unit's to say (base 86).
 extern "C" const char* op1f_effect_hide_row(u32 rows, const void* type) OP1F_NAMED("op1f_effect_hide_row");
 extern "C" const char* op1f_effect_hide_row(u32 rows, const void* type) {
-    if (rows != (u32)EFFECT_LIST || op1f_effect_hide_joins == 0 || type == 0) return 0;
+    if (rows != (u32)EFFECT_LIST) return op1f_seq_hide_row(rows, type);
+    if (op1f_effect_hide_joins == 0 || type == 0) return 0;
     const char* text = text_of(type);
     if (text == 0) return 0;
     u32 t = 0;

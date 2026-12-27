@@ -2,18 +2,24 @@
   "id": "ampig",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/ampig/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Stereo amp drive with an animated combo cabinet, dynamic supply sag and selectable circuit and recovery.",
+  "description": "Play softly for sweet breakup, then dig in for supply sag. Four circuits range from warm valves to transistor rasp.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/ampig.pack",
-  "version": 16,
+  "version": 26,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/ampig.png"
+  },
+  "changes": {
+    "path": "changes/ampig.json"
   }
 }

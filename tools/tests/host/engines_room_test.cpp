@@ -1,7 +1,9 @@
 // Host test of base 48's room for the engines' sounds (module/build_r6d_engines.cpp: user_sounds, say_count,
 // weigh_room): an engine's missing sounds weighed against the firmware's count of the user sounds, by the base's own
 // limits (500, 100 with the classic content, 20 left free) while the check before a user sound is added is the
-// firmware's own, and by that check's answer once a pack holds it. Built for a 32-bit target (the card header holds
+// firmware's own, and by that check's answer once a pack holds it. Base 85: an engine switched off, by one render or by
+// the guard, brought back (op1f_engines_back): its voices reset and fresh, the red box told back once with the reason
+// its line told. Built for a 32-bit target (the card header holds
 // four-byte addresses), once, and run once for every case: tools/tests/test_engines_room.py, with emscripten and node,
 //   em++ -std=c++17 -DOP1F_HOST -I module -I tools/tests/host tools/tests/host/engines_room_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. VERBOSE=1 prints the base's lines.
@@ -18,6 +20,12 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+// Base 85: the red box told that an engine is back (op1f_lost_back), kept.
+static unsigned backs, back_slot, back_why;
+static void told_back(unsigned slot, unsigned why) { ++backs; back_slot = slot; back_why = why; }
+#define LOST_BACK(slot, why) told_back(slot, why)
+
 #include "../../../module/build_r6d_engines.cpp"
 
 // ---------------------------------------------------------------- the model
@@ -36,10 +44,14 @@ static void fatal(const char* what, unsigned a) {
     exit(2);
 }
 
+static unsigned clock_now, six_ours;                  // base 85: the clock a render moves; the six words hold the base's objects
 unsigned int mock_rd32(unsigned int a) {
     if (a == (unsigned)SYNTH_TOTAL) return synth_total;
     if (a == (unsigned)DRUM_TOTAL) return drum_total;
     if (a == (unsigned)DISK_OPEN) return 0;
+    if (a == (unsigned)VELOCITY || a == (unsigned)PITCH || a == (unsigned)PERIOD || a == (unsigned)TRANSPORT) return 0;   // base 85: a voice's render
+    if (a >= (unsigned)SIX_WORDS && a < (unsigned)SIX_WORDS + 4u * (unsigned)VOICES && (a & 3u) == 0)
+        return six_ours ? (unsigned)&voices[(a - (unsigned)SIX_WORDS) >> 2] : 0u;
     fatal("a word the model does not hold", a);
     return 0;
 }
@@ -52,7 +64,7 @@ unsigned int mock_rd8(unsigned int a) {
     return 0;
 }
 void mock_wr32(unsigned int a, unsigned int) { fatal("a write the model does not take", a); }
-unsigned int mock_cycles() { return 0; }
+unsigned int mock_cycles() { return clock_now; }
 unsigned int mock_mask() { return masked++; }
 void mock_unmask(unsigned int was) { masked = was; }
 
@@ -77,9 +89,11 @@ unsigned int mock_may_add() {
     return may_add_answer;
 }
 
-int mock_file_size(const char*) {
+static const char* files_there = "";                 // the ends of the paths of the files on the disk, one after the other
+int mock_file_size(const char* path) {
     if (count_begins_at_disk_read) synth_counting = 1;
-    return -1;
+    const char* name = strrchr(path, '/');
+    return name && strstr(files_there, name + 1) ? 10 : -1;
 }
 #define UNUSED(name, ret, ...) ret name(__VA_ARGS__) { fatal(#name " (not in this harness)", 0); return (ret)0; }
 #define UNUSED_VOID(name, ...) void name(__VA_ARGS__) { fatal(#name " (not in this harness)", 0); }
@@ -114,8 +128,8 @@ Op1fCards2 op1f_cards_2;
 volatile unsigned op1f_lfos_waves, op1f_screen_asked, op1f_stand_screens[2 * OP1F_STAND_ENTRIES], op1f_effects_wave_ticks[2];
 extern "C" UNUSED_VOID(op1f_cards_lists)
 extern "C" UNUSED(op1f_cards_verdict, int, unsigned)
-extern "C" UNUSED_VOID(op1f_cards_call_in, unsigned, unsigned, Op1fCallKept*)
-extern "C" UNUSED_VOID(op1f_cards_call_out, unsigned, const Op1fCallKept*)
+extern "C" void op1f_cards_call_in(unsigned, unsigned, Op1fCallKept*) {}            // base 85: around a voice's reset
+extern "C" void op1f_cards_call_out(unsigned, const Op1fCallKept*) {}
 extern "C" UNUSED(op1f_folders_write_base, int, const char*, const void*, unsigned)
 extern "C" UNUSED(op1f_memory_more, int, unsigned, unsigned, const char*)
 extern "C" UNUSED(op1f_memory_block, void*, int)
@@ -169,6 +183,12 @@ static void packs_head() { head_with_crc(MAY_ADD_STOCK_CRC ^ 0x00010000u, "pack"
 
 static Op1fSound sound_list[8];
 static Op1fEngine tables[2];
+
+// Base 85: a pack's render and reset for the cases of another go: each render moves the clock by `back_took`.
+static unsigned back_took, back_renders, back_resets, back_events;
+static int back_out[256];
+static void back_render(const Op1fVoiceBlock* b) { ++back_renders; back_events = b->events; clock_now += back_took; }
+static void back_reset(unsigned, unsigned, void*) { ++back_resets; }
 
 static void engine(u32 k, const char* name, u32 sounds) {
     Engine* e = &engines[k];
@@ -240,6 +260,15 @@ int main() {
     begin("stock, classic, refused", 78, 0, 0);
     classic_on = 1;
     expect(weigh_room(0, 0) == 1 && room[0] == (u32)ROOM_REFUSED, "78 of 100: refused");
+
+    // Base 86 (#307): a folder there before, two of the three sounds in it: the one missing alone is weighed.
+    files_there = "sound 1.json sound 3.json";
+    begin("stock, a folder there with two of the three", 479, 0, 0);
+    expect(weigh_room(0, 1) == 1 && room[0] == (u32)ROOM_GIVEN && room_taken == 1, "479 + 1 + 20 = 500: given, one taken");
+    expect_said("3 21 engine: 'bows' writes its 1 sound(s): the unit holds 479 user sound(s) of the 500 it takes, 20 stay free after them");
+    begin("stock, a folder there with two of the three, past the edge", 480, 0, 0);
+    expect(weigh_room(0, 1) == 1 && room[0] == (u32)ROOM_REFUSED && room_taken == 0, "480 + 1 + 20 = 501: refused");
+    files_there = "";
 
     begin("stock, two engines", 470, 0, 0);
     expect(weigh_room(0, 0) == 1 && room[0] == (u32)ROOM_GIVEN, "the first given");
@@ -317,6 +346,78 @@ int main() {
     say_count();
     for (const std::string& s : said) expect(s.size() - s.find(' ', 2) - 1 + 40 <= 260, "a line too long");
     expect(said.size() == 3, "three lines");
+
+    // Base 85: another go (op1f_engines_back, from PERFS). 'bows' of card slot 3 rides synth slot 3 (index 2), its six
+    // live voices standing in the six words and voice 4 of extra 1 on the same slot; 'reeds' of card slot 5 rides none.
+    begin("base 85: an engine switched off by one render, brought back", 470, 0, 0);
+    tables[0].render = back_render; tables[0].reset = back_reset;
+    engines[0].slot = 3; engines[1].slot = 5;
+    engines[0].memory = READY; engines[1].memory = READY; engines[0].memory_x[1] = READY;
+    op1f_engines_registered = 2;
+    rides[2] = 1;
+    for (u32 v = 0; v < (u32)VOICES; ++v) {
+        Voice* o = &voices[v];
+        o->table = voice_table; o->voice = v; o->slot = 2; o->set = 0; o->due = 0; o->fresh = 0;
+    }
+    Voice* xo = &voices_x[1][4];
+    xo->table = voice_table; xo->voice = 4; xo->slot = 2; xo->set = 2; xo->due = 0;
+    six_ours = 1;
+    u32 words[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    back_took = 100;
+    voice_render(&voices[0], back_out, words);
+    expect(back_renders == 1 && engines[0].budget.off == 0, "rendered, on");
+    back_took = 130000;                                                            // past the one-call limit
+    voice_render(&voices[0], back_out, words);
+    expect(back_renders == 2 && engines[0].budget.off == 1 && engines[0].budget.off_cycles == 130000, "switched off by one render");
+    say_off(&engines[0]);
+    expect(engines[0].budget.off_said == 1 && engines[0].budget.lost == (u32)OP1F_LOST_SLOW, "its line said, its reason kept");
+    voices[1].begins = voices[1].begins + 1u;                                       // a note begun while it is off
+    said.clear();
+    expect(op1f_engines_back(5) == 0 && op1f_engines_back(4) == 0 && backs == 0 && said.empty(), "nothing off: 0, nothing told");
+    expect(op1f_engines_back(3) == 1, "one came back");
+    expect(engines[0].budget.off == 0 && engines[0].budget.off_cycles == 0 && engines[0].budget.off_said == 0 && engines[0].budget.lost == 0,
+           "its budget begun anew");
+    expect(backs == 1 && back_slot == 3 && back_why == (unsigned)OP1F_LOST_SLOW, "the red box told back once, the line's reason");
+    expect_said("3 28 engine: 'bows' is back: given another go after it was switched off for one voice's render over its limit");
+    expect(said.size() == 1, "one line");
+    bool owed = true;
+    for (u32 v = 0; v < (u32)VOICES; ++v) owed = owed && voices[v].due == 1 && voices[v].fresh == 1 && voices[v].seen_begins == voices[v].begins;
+    expect(owed && xo->due == 1 && xo->fresh == 1 && voices_x[0][0].due == 0, "every voice that rides it owed a reset, fresh");
+    back_took = 100;
+    voice_render(&voices[1], back_out, words);
+    expect(back_renders == 2, "silent while a reset is owed");
+    resets();
+    resets_x();
+    expect(back_resets == 7 && voices[1].due == 0 && xo->due == 0, "the resets made at the frame: six and the extra's");
+    voice_render(&voices[1], back_out, words);
+    expect(back_renders == 3 && back_events == (u32)OP1F_VOICE_FRESH, "rendered again, fresh, the note begun while off no event");
+    expect(op1f_engines_back(3) == 0 && backs == 1, "nothing off now: 0");
+
+    // The guard's: marked and not rendered since, switched off first and brought back, the red box not told (its line was
+    // not said, and is not now); then marked and rendered, its line said with the guard's reason, and brought back.
+    begin("base 85: an engine the guard chose, brought back", 470, 0, 0);
+    tables[0].render = back_render; tables[0].reset = back_reset;
+    engines[0].slot = 3; engines[1].slot = 5;
+    engines[0].memory = READY; engines[1].memory = READY;
+    engines[0].budget.guard.tripped = 9000; engines[0].budget.guard.from = 4000;
+    expect(op1f_engines_back(3) == 1 && backs == 1 && engines[0].budget.guard.tripped == 0 && engines[0].budget.off == 0, "marked: back, not told");
+    expect_said("3 28 engine: 'bows' is back: given another go after it was switched off when the sound ran out of time");
+    resets();
+    engines[0].budget.guard.tripped = 9000;
+    int was = back_renders;
+    voice_render(&voices[2], back_out, words);
+    expect(back_renders == was && engines[0].budget.off == 1 && engines[0].budget.off_guard == 1, "marked: switched off at its render");
+    say_off(&engines[0]);
+    expect(engines[0].budget.lost == (u32)OP1F_LOST_BUDGET, "the guard's reason kept");
+    expect(op1f_engines_back(3) == 1 && backs == 2 && back_slot == 3 && back_why == (unsigned)OP1F_LOST_BUDGET, "told back, the guard's reason");
+    resets();
+    voice_render(&voices[2], back_out, words);
+    expect(back_renders == was + 1, "rendered again");
+    engine(0, "abcdefghijklmno", 3);                                               // the longest line
+    engines[0].slot = 3; engines[0].budget.off = 1;
+    expect(op1f_engines_back(3) == 1, "the longest name back");
+    for (const std::string& s : said) expect(s.size() - s.find(' ', 2) - 1 + 40 <= 260, "a line too long");
+    expect(masked == 0, "every mask given back");
 
     if (fails) {
         printf("engines room host test: %u failure(s)\n", fails);

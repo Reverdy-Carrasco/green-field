@@ -1,0 +1,25 @@
+{
+  "id": "playback",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Give recordings the soft wobble, blurred highs and uneven tracking of a treasured videotape. Dial up the years or bring it into focus.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/playback.pack",
+  "version": 6,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/playback.png"
+  },
+  "manual": {
+    "path": "manuals/playback/manual.md"
+  },
+  "changes": {
+    "path": "changes/playback.json"
+  }
+}

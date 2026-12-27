@@ -5,7 +5,7 @@
   "categories": [
     "drums"
   ],
-  "description": "Attack and release for each drum key on its own; shift + a long press of grey makes the release start when the key comes up.",
+  "description": "Its own attack and release for each drum key: shift and the grey knob set them apart in ATTACK, RELEASE and ATT+REL.",
   "repository": "https://github.com/misterairplane/open-field-drum-envelope",
   "follow": "main",
   "path": "drum-envelope.pack",

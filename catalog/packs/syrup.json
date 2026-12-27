@@ -2,17 +2,23 @@
   "id": "syrup",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/syrup/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Driven filter with frequency, resonance, drive and wet/dry mix.",
+  "description": "A sixth-order Butterworth filter with responsive saturation and envelope movement for steep, resonant, animated sweeps.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/syrup.pack",
-  "version": 12,
+  "version": 24,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "changes": {
+    "path": "changes/syrup.json"
+  },
   "picture": {
     "path": "thumbs/syrup.png"
   }

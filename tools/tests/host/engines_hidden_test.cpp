@@ -125,7 +125,8 @@ unsigned int mock_mask() { return 0; }
 void mock_unmask(unsigned int) {}
 int mock_user_sounds() { return user_count; }
 unsigned int mock_classic() { return 0; }
-unsigned int mock_may_add() { return 1; }
+static unsigned may_add = 1;                          // what the pack's check of the room answers
+unsigned int mock_may_add() { return may_add; }
 
 int mock_file_size(const char* p) {
     auto f = disk.find(p);
@@ -184,12 +185,24 @@ int mock_rename(const char* from, const char* to) {
 
 // The folders unit's write of a base's file, whole; an answer of the case's for the next `refusals` calls.
 static int refusal_answer, refusals;
+static std::string refused_path;                      // not empty: a path whose writes fail while `path_failures` is above 0,
+static int path_lands, path_failures;                 // after `path_lands` that land
+static unsigned path_tries;
 extern "C" int op1f_folders_write_base(const char* path, const void* data, unsigned bytes) {
     ++opens_this_frame;
     ++base_writes;
     if (refusals > 0) {
         --refusals;
         return refusal_answer;
+    }
+    if (refused_path == path) {
+        ++path_tries;
+        if (path_lands > 0) {
+            --path_lands;
+        } else if (path_failures > 0) {
+            --path_failures;
+            return OP1F_FAILED;
+        }
     }
     put_file(path, std::string((const char*)data, bytes));
     landed.push_back(path);
@@ -348,6 +361,7 @@ static void engines_start(const char* name, unsigned version, unsigned sounds, i
     known = 1;
     for (unsigned i = 0; i < 8u; ++i) dsynth_low[i] = 0, dsynth_high[i] = 32767;
     store_dirty = 0;
+    store_failures = store_waits = store_room = 0;
     sounds_next = 0;
     room_taken = 0;
     temporary_made = 0;
@@ -391,6 +405,8 @@ static void hidden_start() {
     hidden_unit::said_walks = 0;
     hidden_unit::said_sum = 0;
     hidden_unit::said_once = 0;
+    hidden_unit::store_passed = 0;
+    hidden_unit::passed_looked = 0;
 }
 
 // ---------------------------------------------------------------- the firmware's walk of the sound folders
@@ -1173,6 +1189,332 @@ static void the_widest_line() {
     check("walk: every folder and file closed", listings_open == 0 && files_open.empty());
 }
 
+// ---------------------------------------------------------------- base 86 (#307): a folder the base did not make
+
+static void three_sounds() {
+    set_sound(0, "soft pad", "{\"type\": \"dsynth\", \"knobs\": [1, 2, 3, 4, 5, 6, 7, 8]}");
+    set_sound(1, "with-member", "{\"op1f_engine\": \"bows\", \"type\": \"dsynth\", \"knobs\": [8, 7, 6, 5, 4, 3, 2, 1]}");
+    set_sound(2, "spaced_one", "{\"type\": \"dsynth\", \"knobs\": [0, 0, 0, 0, 32767, 32767, 32767, 32767]}");
+}
+static bool there(const char* sound) { return disk.count(sound_path_of("bows", sound)) != 0; }
+static bool all_there() { return there("soft pad") && there("with-member") && there("spaced_one"); }
+static bool engine_said_part(const std::string& part) {
+    for (const auto& l : engine_lines)
+        if (l.find(part) != std::string::npos) return true;
+    return false;
+}
+
+// The folder there before the base first lists the engine: empty, it is the base's; with a file in it, it gets the
+// sounds it is missing, nothing written over, and stays unmarked, so it is listed once the pack is off.
+static void a_folder_there_before() {
+    three_sounds();
+    now_case = "an empty folder there before";
+    fresh_disk();
+    make_folder("user/synth_presets/bows");
+    engines_start("bows", 0x2a, 3, 1);
+    engine_lines.clear();
+    synth_word = 0;                                     // the firmware's count not to be had yet
+    dir_opens = writes_opened = base_writes = 0;
+    frames(50);
+    check("empty folder: not listed while the unit's count is not to be had", dir_opens == 0 && writes_opened == 0 && base_writes == 0,
+          std::to_string(dir_opens) + " listings");
+    synth_word = 612;
+    frames(1);
+    frames(1);                                          // the engine's turn: its room weighed, the folder looked at
+    check("empty folder: listed once, in the frame that gives the room", dir_opens == 1 && room[0] == (u32)ROOM_GIVEN && writes_opened == 0);
+    frames(40);
+    check("empty folder: it counts as the base's and gets every sound", all_there() && disk[STORE] == "2a 1 bows\n" && disk.count(RECORD) == 1, shown(disk[STORE]));
+    engines_start("bows", 0x2a, 3, 0);
+    hidden_start();
+    Walk w = walk_synth();
+    check("empty folder: left out of the list once the pack is off, as one the base made", !has(w.listed, "bows") && w.raised == 3);
+
+    now_case = "an empty folder there before, no room";
+    fresh_disk();
+    make_folder("user/synth_presets/bows");
+    may_add = 0;
+    engines_start("bows", 0x2a, 3, 1);
+    base_writes = writes_opened = 0;
+    frames(50);
+    check("empty folder: with no room nothing is written and it stays unmarked", base_writes == 0 && writes_opened == 0 && !disk.count(STORE) && settled[0] == 1);
+    may_add = 1;
+
+    now_case = "a folder there before, with files";
+    fresh_disk();
+    put_file("user/synth_presets/bows/mine.json", "{}");
+    put_file(sound_path_of("bows", "soft pad"), "old");
+    engines_start("bows", 0x2a, 3, 1);
+    engine_lines.clear();
+    dir_opens = 0;
+    frames(60);
+    check("not made: a folder the base did not make gets the missing sounds", there("with-member") && there("spaced_one"));
+    check("not made: what is there is never written over", disk[sound_path_of("bows", "soft pad")] == "old" && disk["user/synth_presets/bows/mine.json"] == "{}");
+    check("not made: the room weighed for the missing sounds alone", engine_said_part("engine: 'bows' writes its 2 sound(s): ") && room_taken == 2);
+    check("not made: listed once, the version kept, no mark and no record", dir_opens == 1 && disk[STORE] == "2a 0 bows\n" && !disk.count(RECORD), shown(disk[STORE]));
+    engines_start("bows", 0x2a, 3, 0);
+    hidden_start();
+    w = walk_synth();
+    check("not made: never left out of the list", has(w.listed, "bows") && w.raised == 0 && w.counted == 4);
+}
+
+// A sound the owner deletes is not written again at a start of the same version, whoever made the folder; once at the
+// next version. The same after the store lost the engine's line: once, then no more.
+static void a_deleted_sound() {
+    three_sounds();
+    for (int made = 1; made >= 0; --made) {
+        now_case = made ? "a sound deleted from the base's folder" : "a sound deleted from a folder the base did not make";
+        const char* stays = made ? "deleted: gone for good at the next starts, a folder the base made" : "deleted: gone for good at the next starts, a folder it did not make";
+        const char* once = made ? "deleted: back once with a new version, a folder the base made" : "deleted: back once with a new version, a folder it did not make";
+        fresh_disk();
+        if (!made) put_file("user/synth_presets/bows/mine.json", "{}");
+        engines_start("bows", 0x2a, 3, 1);
+        frames(60);
+        bool first = all_there();
+        disk.erase(sound_path_of("bows", "with-member"));
+        for (int start = 0; start < 2; ++start) {
+            engines_start("bows", 0x2a, 3, 1);
+            writes_opened = 0;
+            frames(60);
+            check(stays, first && !there("with-member") && writes_opened == 0 && settled[0] == 1);
+        }
+        engines_start("bows", 0x2b, 3, 1);
+        frames(60);
+        bool back = all_there() && disk[STORE] == (made ? "2b 1 bows\n" : "2b 0 bows\n");
+        disk.erase(sound_path_of("bows", "with-member"));
+        engines_start("bows", 0x2b, 3, 1);
+        frames(60);
+        check(once, back && !there("with-member"), shown(disk[STORE]));
+    }
+
+    now_case = "the engine's own line does not read";
+    fresh_disk();
+    put_file(STORE, "2a 1 bo%ws\n3 1 pluck\n");
+    put_file(sound_path_of("bows", "soft pad"), elder_text("bows", pack_texts[0]));
+    engines_start("bows", 0x2a, 3, 1);
+    frames(60);
+    bool written = all_there() && disk[STORE] == "3 1 pluck\n2a 0 bows\n";
+    disk.erase(sound_path_of("bows", "with-member"));
+    engines_start("bows", 0x2a, 3, 1);
+    engine_lines.clear();
+    frames(60);
+    check("deleted: back once when the engine's line did not read, then gone for good", written && !there("with-member") && !engine_said_part("cannot read"),
+          shown(disk[STORE]));
+}
+
+// ---------------------------------------------------------------- base 86 (#307): a line of the store that does not read
+
+// The store with `bad` between good lines, read by both units: every good line counts, the bad ones are passed over and
+// told once, and the store written next holds the good lines alone.
+static void a_bad_line() {
+    three_sounds();
+    std::vector<std::pair<std::string, std::string>> bad = {
+        {"no name", "2a 1 \n"},
+        {"a sign that is no name", "2a 1 li%lith\n"},
+        {"a capital", "2a 1 Lilith\n"},
+        {"a name of 16 characters", "2a 1 abcdefghijklmnop\n"},
+        {"a line past the walk's buffer", "2a 1 " + std::string(60, 'x') + "\n"},
+        {"a line longer than a piece of either", "2a 1 " + std::string(9000, 'x') + "\n"},
+        {"nine digits", "123456789 1 lilith\n"},
+        {"no version", " 1 lilith\n"},
+        {"another mark", "2a 7 lilith\n"},
+        {"cut to its version", "2a\n"},
+        {"cut after its mark", "2a 1\n"},
+        {"an empty line", "\n"},
+        {"a line's end of another system", "2a 1 lilith\r\n"},
+        {"a zero inside the name", std::string("2a 1 li\0ith\n", 12)},
+        {"a block of zeros", std::string(512, '\0') + "\n"},
+        {"bytes above 127", "\xff\xfe\x80 1 lilith\n"},
+        {"two of them", "??\n2a 1 li%lith\n"},
+    };
+    std::string many;
+    for (int i = 0; i < 300; ++i) many += "no line of the base's " + std::to_string(i) + "\n";
+    bad.push_back({"three hundred of them", many});
+    std::string base_wrong, walk_wrong, written_wrong, told_wrong;
+    for (const auto& b : bad) {
+        now_case = b.first.c_str();
+        unsigned count = (unsigned)std::count(b.second.begin(), b.second.end(), '\n');
+        std::string told = "user/pf/.engines holds " + std::to_string(count) + " line(s)";
+        fresh_disk();
+        put_file(STORE, "1 0 mine\n" + b.second + "2a 1 bows\n3 1 pluck\n");
+        put_file(sound_path_of("bows", "soft pad"), elder_text("bows", pack_texts[0]));   // the two others deleted by the owner
+        put_file(RECORD, "2a 1\n" + record_line("soft pad", elder_text("bows", pack_texts[0])));
+        engine_lines.clear();
+        engines_start("bows", 0x2a, 3, 1);
+        writes_opened = base_writes = 0;
+        frames(60);
+        if (kept_count != 3 || writes_opened != 0 || base_writes != 0 || there("with-member")) base_wrong += b.first + "; ";
+        unsigned lines = 0;
+        for (const auto& l : engine_lines) lines += l.find(told) != std::string::npos && l.size() + 40u < 260u;
+        // the walk at the start with the pack off: the line after the bad one names the folder it leaves out
+        engines_start("bows", 0x2a, 3, 0);
+        hidden_start();
+        hidden_lines.clear();
+        Walk w = walk_synth();
+        hidden_unit::op1f_hidden_frame();
+        hidden_unit::op1f_hidden_frame();
+        if (has(w.listed, "bows") || w.raised != 1 || hidden_unit::candidate_count != 2 || !w.closed) walk_wrong += b.first + "; ";
+        unsigned walk_lines = 0;
+        for (const auto& l : hidden_lines) walk_lines += l.find(told) != std::string::npos && l.size() + 40u < 260u;
+        if (lines != 1 || walk_lines != 1) told_wrong += b.first + "; ";
+        // the next version's write of the store
+        engines_start("bows", 0x2b, 3, 1);
+        frames(60);
+        if (!all_there() || disk[STORE] != "1 0 mine\n2b 1 bows\n3 1 pluck\n") written_wrong += b.first + ": " + shown(disk[STORE]) + "; ";
+    }
+    check("bad line: the base reads on, the engine after it keeps its line", base_wrong.empty(), base_wrong);
+    check("bad line: the walk reads on, the folder after it is left out", walk_wrong.empty(), walk_wrong);
+    check("bad line: the store written next holds every good line", written_wrong.empty(), written_wrong);
+    check("bad line: each unit tells the lines passed over once, under 260 with the logger's prefix", told_wrong.empty(), told_wrong);
+
+    now_case = "a last line cut short";
+    fresh_disk();
+    put_file(STORE, "2a 1 bows\n3 1 plu");
+    engine_lines.clear();
+    engines_start("bows", 0x2a, 3, 1);
+    bool one = kept_count == 1 && same_text(kept[0].name, "bows", NAME) && engine_said_part("holds 1 line(s)");
+    engines_named(1, {});
+    hidden_start();
+    walk_synth();
+    check("bad line: a last line with no newline is not trusted, those before it count", one && hidden_unit::candidate_count == 1 && hidden_unit::store_passed == 1);
+
+    // More good lines than the store holds (and more bytes than the elder walk read): the registered engine's is kept.
+    now_case = "more lines than the store holds";
+    fresh_disk();
+    std::string full;
+    for (int i = 0; i < 400; ++i) {
+        char l[64];
+        snprintf(l, sizeof l, "abcdef%02x 0 other-%08d\n", i & 255, i);
+        full += l;
+    }
+    put_file(STORE, full + "2a 1 bows\n");
+    put_file(sound_path_of("bows", "soft pad"), elder_text("bows", pack_texts[0]));
+    put_file(RECORD, "2a 1\n" + record_line("soft pad", elder_text("bows", pack_texts[0])));
+    engine_lines.clear();
+    engines_start("bows", 0x2a, 3, 1);
+    writes_opened = 0;
+    frames(60);
+    bool kept_it = kept_count == (u32)STORE_LINES && writes_opened == 0 && !there("with-member") && settled[0] == 1 && !engine_said_part("cannot read");
+    engines_start("bows", 0x2b, 3, 1);
+    frames(60);
+    check("bad line: with more lines than the store holds, the registered engine's is kept",
+          kept_it && (unsigned)std::count(disk[STORE].begin(), disk[STORE].end(), '\n') == (unsigned)STORE_LINES && disk[STORE].find("\n2b 1 bows\n") != std::string::npos);
+    put_file(STORE, full + "2b 1 bows\n");
+    engines_start("bows", 0x2b, 3, 0);
+    hidden_start();
+    Walk w = walk_synth();
+    check("bad line: with more lines than the store holds, the walk reads the last", !has(w.listed, "bows") && w.raised == 3 && hidden_unit::store_passed == 0);
+
+    // A file far past the most either reads: its first lines count, the reading ends.
+    now_case = "a store past the most read";
+    fresh_disk();
+    put_file(STORE, "2a 1 bows\n" + std::string((size_t)OP1F_STORE_READ_MOST, 'x') + "\n3 1 pluck\n");
+    opened.clear();
+    engines_start("bows", 0x2a, 3, 1);
+    bool bounded = kept_count == 1 && files_open.empty();
+    engines_named(1, {});
+    hidden_start();
+    walk_synth();
+    check("bad line: a store past the most read ends there, its first lines count", bounded && hidden_unit::candidate_count == 1 && hidden_unit::store_passed == 1);
+    check("bad line: at most one file opened a frame, every one closed", most_opens_in_a_frame <= 1 && !left_open && listings_open == 0 && files_open.empty());
+}
+
+// ---------------------------------------------------------------- base 86 (#307): a store that cannot be written
+
+// Three engines at one start: 'new' with no folder, 'mine' whose folder the owner made, 'bows' whose folder the base
+// made at an earlier version. The writes of the store alone fail: `lands` of them land first, then `fails` do not.
+static void three_engines(int lands, int fails) {
+    static const char* const NAMES[3] = {"new", "mine", "bows"};
+    for (unsigned i = 0; i < 3; ++i) set_sound(i, i == 0 ? "one" : i == 1 ? "two" : "three", "{\"type\": \"dsynth\", \"knobs\": [1, 2, 3, 4, 5, 6, 7, 8]}");
+    engines_start("new", 0x2a, 3, 1);
+    for (u32 k = 1; k < 3u; ++k) {
+        memcpy(&engines[k], &engines[0], sizeof engines[0]);
+        memset(engines[k].name, 0, sizeof engines[k].name);
+        strncpy(engines[k].name, NAMES[k], sizeof engines[k].name - 1);
+        engines[k].number = k;
+    }
+    op1f_engines_registered = 3;
+    engine_lines.clear();
+    refused_path = STORE;
+    path_lands = lands;
+    path_failures = fails;
+    path_tries = 0;
+}
+static void three_engines_disk() {
+    fresh_disk();
+    put_file(STORE, "29 1 bows\n");
+    put_file(sound_path_of("bows", "one"), elder_text("bows", "{\"type\": \"dsynth\", \"knobs\": [1, 2, 3, 4, 5, 6, 7, 8]}"));
+    put_file("user/synth_presets/mine/owners.json", "{}");
+}
+static unsigned sounds_of(const char* engine) {
+    unsigned n = 0;
+    for (const char* s : {"one", "two", "three"}) n += disk.count(sound_path_of(engine, s)) != 0;
+    return n;
+}
+static unsigned lines_with(const char* part) {
+    unsigned n = 0;
+    for (const auto& l : engine_lines) n += l.find(part) != std::string::npos && l.size() + 40u < 260u;
+    return n;
+}
+
+static void a_store_that_fails() {
+    const char* SAID = "user/pf/.engines could not be written (-6)";
+    now_case = "a store that never lands";
+    three_engines_disk();
+    three_engines(0, 1 << 30);
+    frames(300);
+    check("store fails: tried three times in a start, told once", path_tries == 3 && lines_with(SAID) == 1, std::to_string(path_tries) + " tries");
+    check("store fails: the sounds of the engine whose folder the base made go on, its record too",
+          sounds_of("bows") == 3 && disk[RECORD].compare(0, 5, "2a 1\n") == 0 && disk[STORE] == "29 1 bows\n");
+    check("store fails: no folder made or written into without its line, the room given back",
+          sounds_of("new") == 0 && !folders.count("user/synth_presets/new") && sounds_of("mine") == 0 && room_taken == 2,
+          std::to_string(room_taken) + " taken");
+    disk.erase(sound_path_of("bows", "two"));
+    three_engines(0, 1 << 30);
+    frames(300);
+    check("store fails: a deleted sound stays gone at the next start, the store failing still", !disk.count(sound_path_of("bows", "two")) && path_tries == 3);
+
+    now_case = "the store lands at the start after";
+    three_engines(0, 0);
+    frames(300);
+    std::vector<std::string> lines = lines_of(disk[STORE], 0);
+    lines.push_back(disk[STORE].substr(0, disk[STORE].find('\n') + 1));
+    std::sort(lines.begin(), lines.end());
+    check("store fails: at the next start that lands every line is right and the others get their sounds",
+          lines == std::vector<std::string>({"2a 0 mine\n", "2a 1 bows\n", "2a 1 new\n"}) && sounds_of("new") == 3 && sounds_of("mine") == 3 &&
+              !disk.count(sound_path_of("bows", "two")) && lines_with(SAID) == 0,
+          shown(disk[STORE]));
+
+    now_case = "a store that fails twice";
+    three_engines_disk();
+    three_engines(0, 2);
+    frames(300);
+    check("store fails: twice, then it lands: all as with no failure, nothing told",
+          sounds_of("new") == 3 && sounds_of("mine") == 3 && sounds_of("bows") == 3 && lines_with(SAID) == 0 && path_failures == 0 &&
+              lines_of(disk[STORE], 0).size() == 2 && disk[STORE].find("2a 1 new\n") != std::string::npos &&
+              disk[STORE].find("2a 0 mine\n") != std::string::npos && disk[STORE].find("2a 1 bows\n") != std::string::npos,
+          shown(disk[STORE]));
+
+    // The marks land, the versions do not: no mark is lost, and what the owner deletes comes back once at the most.
+    now_case = "a store that lands, then fails";
+    three_engines_disk();
+    three_engines(2, 1 << 30);
+    frames(300);
+    bool marked = disk[STORE].find("0 1 new\n") != std::string::npos && disk[STORE].find("0 0 mine\n") != std::string::npos;
+    disk.erase(sound_path_of("new", "two"));
+    disk.erase(sound_path_of("mine", "two"));
+    three_engines(0, 0);
+    frames(300);
+    disk.erase(sound_path_of("mine", "two"));
+    three_engines(0, 0);
+    frames(300);
+    check("store fails: after the marks landed, none is lost and a deleted sound comes back once at the most",
+          marked && !disk.count(sound_path_of("new", "two")) && !disk.count(sound_path_of("mine", "two")) &&
+              disk[STORE].find("2a 1 new\n") != std::string::npos && disk[STORE].find("2a 0 mine\n") != std::string::npos,
+          shown(disk[STORE]));
+    refused_path.clear();
+    check("bad line: at most one file opened a frame, every one closed", most_opens_in_a_frame <= 1 && !left_open && listings_open == 0 && files_open.empty());
+}
+
 int main() {
     check("the harness's CRC-32 is zlib's", zlib_crc("123456789") == 0xcbf43926u);
     check("one counter word for both units: 0x08023a84",
@@ -1182,6 +1524,10 @@ int main() {
     the_walk();
     the_walk_with_no_candidate();
     the_widest_line();
+    a_folder_there_before();
+    a_deleted_sound();
+    a_bad_line();
+    a_store_that_fails();
 
     unsigned failed = 0;
     for (const auto& n : named_order) {

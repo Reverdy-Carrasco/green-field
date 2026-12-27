@@ -2,18 +2,24 @@
   "id": "bark",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/bark/manual.md"
+  },
   "categories": [
     "synths"
   ],
-  "description": "Electric piano with Rhodes, Wurli, Pianet and CP-70 models and adjustable strike.",
+  "description": "From velvet Rhodes chords to biting Wurlitzer riffs: six expressive electric pianos with voicing, amp breakup and tremolo.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/bark.pack",
-  "version": 16,
+  "version": 32,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/bark.png"
+  },
+  "changes": {
+    "path": "changes/bark.json"
   }
 }

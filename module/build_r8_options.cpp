@@ -610,15 +610,35 @@ static void show_items(u32 slot) {                            // the pack's page
     s.shows = SHOWS_ITEMS;
 }
 
+// Base 85: the PACKS page's unit (module/build_b85_packs.cpp), weak: with it the list's first line is ALL PACKS, with the
+// count of packs as its value, and its ochre click opens that page; every other line one lower.
+#ifndef OP1F_HOST
+extern "C" int op1f_packs_count() OP1F_NAMED("op1f_packs_count") __attribute__((weak));
+extern "C" void op1f_packs_ask_open(unsigned from_settings) OP1F_NAMED("op1f_packs_ask_open") __attribute__((weak));
+static u32 all_packs_line() { return &op1f_packs_ask_open != 0 && &op1f_packs_count != 0 ? 1u : 0u; }
+// Base 85: the second line MANUAL KEY, the manuals' shortcut's setting (module/build_b85_state.cpp), its value changed by
+// the red knob as a list's (four detents a step, held at its ends): SHIFT X2, HELP+COM, OFF.
+extern "C" unsigned op1f_manuals_setting() OP1F_NAMED("op1f_manuals_setting") __attribute__((weak));
+extern "C" void op1f_manuals_setting_set(unsigned value) OP1F_NAMED("op1f_manuals_setting_set") __attribute__((weak));
+static u32 manual_key_line() { return all_packs_line() && &op1f_manuals_setting != 0 && &op1f_manuals_setting_set != 0 ? 1u : 0u; }
+#else
+static u32 all_packs_line() { return 0u; }
+static u32 manual_key_line() { return 0u; }
+#endif
+enum { MANUAL_KEY_LINE = 1, MANUAL_KEY_TOP = 2 };
+static const char* const MANUAL_KEY_WORDS[3] = { "shift x2", "help+com", "off" };
+static int manual_key_raw;                                        // the red knob's count on that line
+
 static void take_keys() {
     u32 c = s.chosens;
     if (c != s.chosens_taken) { s.chosens_taken = c; s.shows = SHOWS_LIST; }
     u32 t = s.ochre_turned;
     int turn = (int)(t - s.ochre_taken);
     s.ochre_taken = t;
-    if (turn && s.shows == SHOWS_LIST && s.listed_count) {
+    u32 extra = all_packs_line() + manual_key_line(), lines = s.listed_count + extra;
+    if (turn && s.shows == SHOWS_LIST && lines) {
         int raw = (int)s.list_raw;
-        stepped(&raw, turn, s.listed_count - 1u, LINE_SHIFT);
+        stepped(&raw, turn, lines - 1u, LINE_SHIFT);
         s.list_raw = (u32)raw;
     } else if (turn && s.shows == SHOWS_ITEMS && s.items_count) {
         int raw = (int)s.items_raw;
@@ -631,8 +651,12 @@ static void take_keys() {
     if (p != s.presses_taken) {
         s.presses_taken = p;
         u32 line = s.list_raw >> LINE_SHIFT;
-        if (s.shows == SHOWS_LIST && line < s.listed_count) {
-            u32 slot = s.listed[line];
+#ifndef OP1F_HOST
+        if (s.shows == SHOWS_LIST && line < extra) { if (line == 0) op1f_packs_ask_open(1u); }   // base 85: ALL PACKS (MANUAL KEY: nothing)
+        else
+#endif
+        if (s.shows == SHOWS_LIST && line >= extra && line - extra < s.listed_count) {
+            u32 slot = s.listed[line - extra];
             if (s.open[slot]) s.open_asked = slot + 1u;
             else show_items(slot);
         }
@@ -640,6 +664,14 @@ static void take_keys() {
     t = s.red_turned;
     turn = (int)(t - s.red_taken);
     s.red_taken = t;
+#ifndef OP1F_HOST
+    if (turn && s.shows == SHOWS_LIST && manual_key_line() && (s.list_raw >> LINE_SHIFT) == (u32)MANUAL_KEY_LINE) {   // base 85
+        u32 v = op1f_manuals_setting();
+        if (((u32)manual_key_raw >> 2) != v) manual_key_raw = (int)(v << 2);
+        u32 w = stepped(&manual_key_raw, turn, (u32)MANUAL_KEY_TOP, 2u);
+        if (w != v) op1f_manuals_setting_set(w);
+    }
+#endif
     u32 line = s.items_raw >> LINE_SHIFT;
     if (turn && s.shows == SHOWS_ITEMS && line < s.items_count) {
         u32 slot = s.items_slot, option = s.items[line];
@@ -705,12 +737,28 @@ static void packs_draw(void* screen, void* context) {
         first = window(&s.items_first, line, count);
         for (u32 i = 0; i < (u32)LINES && first + i < count; ++i) put_line(screen, i, s.items_slot, s.items[first + i]);
     } else if (s.read_done) {
-        count = s.listed_count;
+        u32 extra = all_packs_line() + manual_key_line();
+        count = s.listed_count + extra;
         line = s.list_raw >> LINE_SHIFT;
         first = window(&s.list_first, line, count);
         for (u32 i = 0; i < (u32)LINES && first + i < count; ++i) {
             char name[LINE_ROOM];
-            shown(name, op1f_cards_2.slots[s.listed[first + i]].card->name, SHOWN_MOST);
+#ifndef OP1F_HOST
+            if (first + i == (u32)MANUAL_KEY_LINE && first + i < extra) {   // base 85: MANUAL KEY and its value
+                u32 v = op1f_manuals_setting();
+                STOCK_LINE_NAME(screen, i, "manual key");
+                STOCK_LINE_VALUE(screen, i, MANUAL_KEY_WORDS[v <= 2u ? v : 0u]);
+                continue;
+            }
+            if (first + i < extra) {                            // base 85: ALL PACKS and the count (asked of the page's unit)
+                int n = op1f_packs_count();
+                if (n >= 0) number_text(name, n); else name[0] = 0;
+                STOCK_LINE_NAME(screen, i, "all packs");
+                STOCK_LINE_VALUE(screen, i, name);
+                continue;
+            }
+#endif
+            shown(name, op1f_cards_2.slots[s.listed[first + i - extra]].card->name, SHOWN_MOST);
             STOCK_LINE_NAME(screen, i, name);
             STOCK_LINE_VALUE(screen, i, "");
         }

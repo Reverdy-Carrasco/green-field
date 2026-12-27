@@ -1,0 +1,32 @@
+{
+  "id": "long play",
+  "author": "kimoin",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "tape"
+  ],
+  "description": "Two 25:00 sides beside the stock album. Each song is a WAV you can copy off in disk mode.",
+  "repository": "https://github.com/kimoin/field-packs",
+  "follow": "main",
+  "path": "long play.pack",
+  "version": 141,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "long play",
+      "place": "long play"
+    }
+  ],
+  "picture": {
+    "path": "long play/picture.png"
+  },
+  "changes": {
+    "path": "long play/changes.json"
+  },
+  "manual": {
+    "path": "long play/manual.md"
+  },
+  "report": "https://github.com/kimoin/field-packs/issues"
+}

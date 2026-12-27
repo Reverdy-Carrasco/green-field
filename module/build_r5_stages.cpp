@@ -33,6 +33,11 @@
 // the period line's count of calls over the declared cost; the red box is no longer told what a pack declared (the
 // guard tells it what each pack held of the blocks that ran over).
 //
+// Base 85: a stage switched off, by one call or by the guard, may be given another go from PERFS
+// (op1f_stages_back, module/build_b85_back.h): "until the next start" below means until then or until that go. The
+// stage keeps the reason its off line told the red box (`lost`), and the box is told it is back (op1f_lost_back) once
+// for each stage that comes back after its off line was said. Its line says it is back.
+//
 // What base 24's unit said of itself follows and holds, made true where base 76 changed it:
 //
 // Step R4, the base pack (base.pack 24): the sound stages, level 6's first kind of ask (OS 1.7.0+0). A unit of its own,
@@ -92,6 +97,7 @@
 // Base 76: the guard of the unit's whole sound; here, before the base 75 add below, because each stage holds a part of
 // it. On the PC (OP1F_HOST) the header's stand-ins.
 #include "build_b76_guard.h"
+#include "build_b85_back.h"                              // Base 85: op1f_stages_back, PERFS's call
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -165,6 +171,7 @@ struct Stage {
     volatile u32 off_cycles;                           // the one call that switched it off
     volatile u32 off_guard;                            // Base 76: 0 when one call switched it off, 1 when the guard did
     u32 off_said;
+    u32 lost;                                          // Base 85: the red box's reason told at its off line (0 none): the display thread's
     volatile u32 calls, sum, most;                     // this period's, written by the audio thread, read and cleared masked
     Op1fGuardPart guard;                               // Base 76: its part of the guard, its pack's slot set at the registration
     char name[NAME];
@@ -236,6 +243,10 @@ extern "C" void op1f_tape_capture_frame(void) OP1F_NAMED("op1f_tape_capture_fram
 #endif
 
 // From the stubs: the stages of one place, once a block.
+// Base 85: the effects unit's sum of the runs inside a pack made while no effect ran (module/build_r6d_effects.cpp):
+// put to 0 before each stage's call and taken off its cycles after. Weak, so that a build without the effects unit runs.
+extern "C" volatile u32 op1f_rack_inner OP1F_NAMED("op1f_rack_inner") __attribute__((weak));
+
 extern "C" void op1f_stages_run(u32 place) OP1F_NAMED("op1f_stages_run");
 extern "C" void op1f_stages_run(u32 place) {
 #ifndef OP1F_HOST
@@ -286,9 +297,15 @@ extern "C" void op1f_stages_run(u32 place) {
         u32* calls = &s->calls_at[host == 1u ? 1 : 0];
         block.block = *calls;
         *calls = block.block + 1u;
+        volatile u32* inner = &op1f_rack_inner;                                     // Base 85: 0 on a base without it (the PC's tests)
+        if (inner != 0) *inner = 0;
         u32 began = cycles_now();
         s->process(&block);
         u32 took = cycles_now() - began;
+        if (inner != 0) {                                                           // Base 85: the packs' effects it ran (op1f_rack_run) are
+            u32 hosted = *inner;                                                    // counted to their own packs: off its own cycles, so that
+            took = took > hosted ? took - hosted : 0u;                              // the guard switches off the wagon that grew, not the stage
+        }
         account(s, took);
         USAGE_ADD(s->slot, took);                                                   // base 75
         op1f_guard_add(&s->guard, took);                                            // Base 76: the guard of the unit's whole sound
@@ -518,13 +535,15 @@ extern "C" void op1f_stages_frame() {
         } else if (s->state == (u32)OFF && !s->off_said) {
             s->off_said = 1;
             if (s->off_guard == 0) {                                                // one call over half a block
-                op1f_log(1, LOG_FILE, 5, "stage: '%s' of '%s' is switched off until the next start: %u cycles in one call, %u declared", s->name, pack_name(s->slot),
+                op1f_log(1, LOG_FILE, 5, "stage: '%s' of '%s' is switched off until PERFS brings it back: %u cycles in one call, %u declared", s->name, pack_name(s->slot),
                          s->off_cycles, s->cycles);
                 op1f_lost_add(s->slot, pack_name(s->slot), OP1F_LOST_SLOW);
+                s->lost = OP1F_LOST_SLOW;                                           // Base 85: kept for its go back
             } else {                                                                // Base 76: the guard's, with what it measured
-                op1f_log(1, LOG_FILE, 6, "stage: '%s' of '%s' is switched off until the next start: the sound ran out of time and it grew or took the most, %u cycles a block in the blocks over, %u before",
+                op1f_log(1, LOG_FILE, 6, "stage: '%s' of '%s' is switched off until PERFS brings it back: the sound ran out of time and it grew or took the most, %u cycles a block in the blocks over, %u before",
                          s->name, pack_name(s->slot), s->guard.tripped, s->guard.from);
                 op1f_lost_add(s->slot, pack_name(s->slot), OP1F_LOST_BUDGET);
+                s->lost = OP1F_LOST_BUDGET;                                         // Base 85
             }
         }
     }
@@ -551,4 +570,43 @@ extern "C" void op1f_stages_frame() {
         op1f_log(3, LOG_FILE, 4, "stage: '%s' this period: %u call(s), %u cycles at most, %u on average", stages[i].name, calls[i], most[i],
                  divided(sum[i], calls[i]));
     }
+}
+
+// Base 85: each stage of the pack in card slot `slot` that is switched off is given another go, from PERFS
+// (module/build_b85_back.h), on the display thread. One the guard marked and that has not gone off yet is switched off
+// first, the audio thread's own way, masked, as that thread may come to it meanwhile. The audio thread passes a stage
+// switched off by before it touches anything of it (op1f_stages_run), so its figures and its guard's part are begun
+// anew outside a mask, and the state back to running is written last. The red box is told once for a stage whose off
+// line named its pack, with that line's reason; one whose line was not said yet was not named, and its line is not
+// said now. A line for each. How many came back.
+extern "C" unsigned op1f_stages_back(unsigned slot) {
+    u32 back = 0, count = unit.count;
+    for (u32 i = 0; i < count && i < (u32)MOST; ++i) {
+        Stage* s = &stages[i];
+        if (s->slot != slot) continue;
+        u32 mask;
+        MASK_OFF(mask);
+        if (s->state == (u32)RUNNING && s->guard.tripped != 0) {                    // marked, not called since
+            s->off_guard = 1;
+            s->state = OFF;
+        }
+        u32 off = s->state == (u32)OFF ? 1u : 0u;
+        MASK_ON(mask);
+        if (!off) continue;
+        u32 guard = s->off_guard, why = s->off_said ? s->lost : 0u;
+        s->off_cycles = 0;
+        s->off_guard = 0;
+        s->off_said = 0;
+        s->lost = 0;
+        s->calls_at[0] = s->calls_at[1] = 0;                                        // its `block` counts from 0 again, as at its first call: a stage
+                                                                                    // that makes itself ready at block 0 starts afresh
+        op1f_guard_rearm(&s->guard);                                                // `tripped` cleared, its measures begun anew
+        BARRIER();
+        s->state = RUNNING;                                                         // last: the audio thread calls it from here
+        if (why != 0) op1f_lost_back(s->slot, why);
+        op1f_log(3, LOG_FILE, 7, "stage: '%s' of '%s' is back: given another go after it was switched off %s", s->name, pack_name(s->slot),
+                 guard ? "when the sound ran out of time" : "for one call over half a block");
+        ++back;
+    }
+    return back;
 }

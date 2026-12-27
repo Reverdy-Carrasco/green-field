@@ -1,0 +1,25 @@
+{
+  "id": "wiper",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Sweep through shifting phaser notches, feed echoes back through them, then park the sweep to hold a color.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/wiper.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/wiper.png"
+  },
+  "manual": {
+    "path": "manuals/wiper/manual.md"
+  },
+  "changes": {
+    "path": "changes/wiper.json"
+  }
+}

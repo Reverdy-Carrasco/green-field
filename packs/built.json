@@ -2,9 +2,9 @@
  "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. base.pack's are the released base's, the one the install page serves from builder/, and beside them `inputs` is the SHA-256 over the files its build read (tools/build_all.py, base_inputs()): a build whose base.pack differs from other files has sources ahead of the release, and from the same files is a fault. tools/build_all.py holds its results to these; its option --update writes them anew after a change that is meant to change them, and the release of the base (--update --base-version N --release X.Y) writes base.pack's.",
  "files": {
   "base.pack": {
-   "bytes": 596421,
-   "sha256": "b5009fb4853da0d7cf83ae5c5e2fc329ff90972325d5679093014bf56f15377c",
-   "inputs": "695f31e667866e103af9ba5f0f5355d54e809e4400d923533ea95c67ecc2e4f6"
+   "bytes": 800709,
+   "sha256": "fbaf5db3b0106ecc697187198af3a3fd58e338b84894a5b5266020a696b9baa4",
+   "inputs": "a14940b3ab909c233eeef21e872c6d4da3bae3656f2d14177775bc73dcc8f3a1"
   },
   "loader.bin": {
    "bytes": 25876,
@@ -23,8 +23,8 @@
    "sha256": "12a6465065d6fd1f8ee9d6bf43fccc334446669ac8d94d115470d663d6169f0b"
   },
   "examples/crush.pack": {
-   "bytes": 2668,
-   "sha256": "a417e9012a0734b7ab60d739d95b9fa63cd7beb01c8843e1c8fefaa2c500a2dd"
+   "bytes": 2772,
+   "sha256": "652c8f2ca0f3335d17f8378e08705cda08a20903a36d3200063dfa3793626d4d"
   },
   "examples/dub.pack": {
    "bytes": 11196,
@@ -43,8 +43,8 @@
    "sha256": "39e1aa2190c646a214d0f95e28de3214372051826104707d7f9555fc24b626d7"
   },
   "examples/ping.pack": {
-   "bytes": 3232,
-   "sha256": "3b20570aa78c4d3f3d8de1d9846cc8d723eaeccec3169c26b2ef3baecb63c3c0"
+   "bytes": 3340,
+   "sha256": "40ed2914d3c2e3c4a71d707607c5c5cd6071c8a693603f48dd47cc4643cdc93d"
   },
   "examples/pluck.pack": {
    "bytes": 3848,

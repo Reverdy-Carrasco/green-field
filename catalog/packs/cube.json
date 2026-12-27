@@ -2,6 +2,9 @@
   "id": "cube",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/cube/manual.md"
+  },
   "categories": [
     "effects"
   ],
@@ -9,10 +12,13 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/cube.pack",
-  "version": 9,
+  "version": 15,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "changes": {
+    "path": "changes/cube.json"
+  },
   "picture": {
     "path": "thumbs/cube.png"
   }

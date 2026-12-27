@@ -1,4 +1,9 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Sequencers hosted by a sequencer (module/build_r6e_card.h, "Sequencers hosted by a sequencer"). A pack plays another's
+// sequencer through op1f_guest_tick / _key / _run, found with op1f_seq_other; the guest's op1f_note_on and
+// op1f_note_off inside such a call go to the host's sink ("sequencers hosted by a pack" below). Nothing else changes:
+// with no hosted call running, every note call is what it was.
+//
 // Step R6, the base pack 29: the sequencers of the packs (level 5), and the catalog's read and write for the effects
 // of level 8 and the engines of level 9. A sibling of base 28's sequencer unit, which stays as it was: its
 // stubs are still module/build_r3_seq.s, and everything of it is here as it was, and the two places of the catalog
@@ -71,6 +76,7 @@
 
 #include "build_r6_base.h"                             // R5: level 5's names (build_r3_base.h) and the effects unit's; R6: and the engines unit's
 #include "build_q_quiet.h"
+#include "build_b82_label.h"                            // Base 82: a label in the unit's lists
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -98,6 +104,8 @@ typedef void* (*JsonAssignFn)(void* to, const void* from);
 typedef void (*JsonDestroyFn)(void* value);
 typedef void (*JsonTextFn)(void* value, const char* text);
 typedef void (*JsonNumberFn)(void* value, int number);
+typedef int (*JsonIntFn)(const void* value);            // Base 82: a row's number
+typedef u32 (*SeqRowFn)(u32 type);                      // Base 86: the row a list of sequencers opens on
 typedef int (*FileSizeFn)(const char* path);
 typedef int (*FileOpenFn)(const char* path, const char* mode);
 typedef int (*FileReadFn)(void* buffer, int size, int count, int descriptor);
@@ -131,6 +139,9 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_JSON_TEXT ((JsonTextFn)0x8c084430u)
 #define STOCK_JSON_NUMBER ((JsonNumberFn)0x8c083b1cu)
 #define STOCK_JSON_TRUTH ((JsonNumberFn)0x8c083aecu)
+#define STOCK_JSON_INT ((JsonIntFn)0x8c084840u)          // Base 82: an integer value's number, as the engines unit reads a row's id
+#define STOCK_SEQ_ROW ((SeqRowFn)0x8d4f1a60u)             // Base 86: the number of the row of a type, looked up by its name in the synth's list
+#define SYNTH_LIST 0x0802336cu                          // Base 86: the synth's list of sequencers, the vector its rows are made into
 #define STOCK_FILE_SIZE ((FileSizeFn)0x8c051f9cu)
 #define STOCK_FILE_OPEN ((FileOpenFn)0x8fc8a9d8u)
 #define STOCK_FILE_READ ((FileReadFn)0x8fc8a9a8u)
@@ -169,14 +180,15 @@ enum {
     TYPE_FIRST = 7, ID_FIRST = 8, STOCK_TYPES = 7, SEQ_MOST = OP1F_SEQUENCERS_MOST, NAME_ROOM = OP1F_KIND_NAME,
     SEQ_LEAST_BYTES = 48, SEQ_FLAGS = OP1F_SEQ_SYNTH_ONLY | OP1F_SEQ_ALL_MIDI, SEQ_MODE = 7, SEQ_SCREEN = 77,
     OVERLAY_OFF = 0x12, NOTES = 128, LEDGER_WORDS = NOTES / 32, KEYS_AT = 53, OFF_VELOCITY = 64,
-    KIND_STRING = 4, KIND_ARRAY = 6, KIND_OBJECT = 7, KIND_AT = 4,
+    KIND_INT = 1, KIND_UINT = 2, KIND_STRING = 4, KIND_ARRAY = 6, KIND_OBJECT = 7, KIND_AT = 4,
     STRING_TEXT = 4, STRING_LENGTH = 0x14, STRING_ROOM = 0x18, STRING_INLINE = 16,
     KEPT_MOST = 64, ASIDES_KEPT = 16, PERIOD_MS = 16384, PULSE_WRAP = 48,
     CENTS_MOST = 4800, OCTAVE_CENTS = 1200, RATIO_ONE = 1200,
     SEMITONE_CENTS = 100, HUNDREDTH_TIMES = 5243, HUNDREDTH_SHIFT = 19, DRUM_SEMITONES_LEAST = -48, DRUM_SEMITONES_MOST = 47,
     DRUM_SLOTS = 8,
     OCTAVE_SEMITONES = 12,
-    NO_PULSE = -1, KEPT_STILL = 64, KEPT_LINES_SAID = 64
+    NO_PULSE = -1, KEPT_STILL = 64, KEPT_LINES_SAID = 64,
+    SEQ_MORE_AT = 64, SEQ_MORE_BYTES = 68, SEQ_DRUM_ONLY = 1    // Base 86: the word behind the label, as the header for packs has it (OP1F_SEQUENCER_MORE_AT, ...)
 };
 
 static const char LOG_FILE[] = "../src/main/op1f_seq.cpp";
@@ -277,6 +289,12 @@ struct Registered {
 };
 static Registered reg[SEQ_MOST];
 static u32 checked;                                     // the asks were looked through (once a start)
+// Base 82: a sequencer's label, by its registration: as its table carries it (the start's thread, until it is held to the
+// list), then the text its row shows (0 for its name), which the name lookup reads; and why one it carries does not show.
+static const char* label_asked[SEQ_MOST];
+static const char* volatile labels[SEQ_MOST];
+static u8 label_why[SEQ_MOST];
+static u32 labels_held;                                 // the labels were held to the list (once a start)
 
 enum { WHY_STOCK = 1, WHY_FIRST = 2, WHY_SEVENTEENTH = 3, WHY_NAME = 4, WHY_ORDER = 5 };
 struct Aside { u32 slot, why, a, b, other; char name[NAME_ROOM]; };
@@ -294,6 +312,7 @@ static char kept_name[2][NAME_ROOM];
 static char kept_text[KEPT_MOST + 1];
 static u32 kept_known;                                  // kept_text holds what the file holds
 static volatile u32 put_back[2];                        // the registration + 1 put back for a host at the start
+static volatile u32 turned_away[2];                     // Base 86: the registration + 1 a host was set to at the start and is not for
 
 // The catalog's write (the database's job): what it did, for the frame's lines.
 static volatile u32 writes_without, rows_left, writes_left_out;
@@ -316,6 +335,7 @@ static volatile u32 told_on[2];                         // the pack was told ON 
 
 // A period's counts, per registration and per card's slot (refused).
 static volatile u32 counts[SEQ_MOST][6];
+extern "C" volatile u32 op1f_usage_seq[] OP1F_NAMED("op1f_usage_seq");   // module/build_b75_usage.cpp: a card's ticks, for the usage record
 static volatile u32 refused[OP1F_SLOTS_MOST];
 enum { C_TICKS = 0, C_KEYS = 1, C_TAKEN = 2, C_ONS = 3, C_OFFS = 4, C_ENDED = 5 };
 
@@ -436,6 +456,9 @@ static void look_at(u32 slot, u32 number, const Op1fAsk* a) {
     r->ask = number;
     r->table = q;
     for (u32 i = 0; i < (u32)NAME_ROOM; ++i) r->name[i] = q->head.name[i];
+    u32 why = 0;                                                                    // base 82: its label, behind level 5's table
+    label_asked[count] = op1f_b82_label_in(q, a->bytes, (u32)OP1F_B82_AT_SEQUENCER, 0, &why);
+    label_why[count] = (u8)why;
     op1f_seq_registered = count + 1;
 }
 
@@ -496,24 +519,41 @@ static u32 kind(const void* value) {
     return ((const volatile u8*)value)[KIND_AT];
 }
 
-// 1 when an element of `seq_types` is a row whose `type` is the text `name` (or, with no name, one of ours).
+// 1 when an element of `seq_types` is a row whose `type` is the text `name`.
 static int row_named(const void* row, const char* name) {
     if (kind(row) != (u32)KIND_OBJECT) return 0;
     const void* type = STOCK_JSON_MEMBER(row, KEY_TYPE);
     if (kind(type) != (u32)KIND_STRING) return 0;
     const char* text = *(const char* const*)type;
-    if (text == 0) return 0;
-    if (name) return same_text(text, name);
-    u32 count = op1f_seq_registered;
+    return text != 0 && same_text(text, name);
+}
+
+// Base 82: 1 when an element of `seq_types` is the row of registration `n`, or (`n` -1) one of ours: known by its number
+// (`id`), never by its text, which is a label where one shows.
+static int row_ours(const void* row, int n) {
+    if (kind(row) != (u32)KIND_OBJECT) return 0;
+    const void* id = STOCK_JSON_MEMBER(row, KEY_ID);
+    if (id == 0 || (kind(id) != (u32)KIND_INT && kind(id) != (u32)KIND_UINT)) return 0;
+    int number = STOCK_JSON_INT(id);
+    if (n >= 0) return number == (int)ID_FIRST + n;
+    return number >= (int)ID_FIRST && (u32)number - (u32)ID_FIRST < op1f_seq_registered;
+}
+
+static int has_row(const void* list, int n) {
+    u32 count = STOCK_JSON_SIZE(list);
     for (u32 i = 0; i < count; ++i)
-        if (same_text(text, reg[i].name)) return 1;
+        if (row_ours(STOCK_JSON_ELEMENT(list, i), n)) return 1;
     return 0;
 }
 
-static int has_row(const void* list, const char* name) {
+// Base 82: whether a label is a text of the unit's own rows: a row of the list as the first read holds it (the
+// firmware's, before the packs' rows), or one of the firmware's seven sequencers.
+static int label_theirs(const void* list, const char* label) {
     u32 count = STOCK_JSON_SIZE(list);
     for (u32 i = 0; i < count; ++i)
-        if (row_named(STOCK_JSON_ELEMENT(list, i), name)) return 1;
+        if (row_named(STOCK_JSON_ELEMENT(list, i), label)) return 1;
+    for (u32 i = 0; i < (u32)STOCK_TYPES; ++i)
+        if (same_text(stock_name(i), label)) return 1;
     return 0;
 }
 
@@ -530,7 +570,7 @@ static void set_member(void* row, const char* key, JsonNumberFn make, const char
 static void add_row(void* document, u32 n) {
     u32 row[3];
     STOCK_JSON_MAKE(row, KIND_OBJECT);
-    set_member(row, KEY_TYPE, 0, reg[n].name, 0);
+    set_member(row, KEY_TYPE, 0, labels[n] ? labels[n] : reg[n].name, 0);           // base 82: its label where one shows
     set_member(row, KEY_ID, STOCK_JSON_NUMBER, 0, (int)(ID_FIRST + n));
     set_member(row, KEY_SYNTH_ONLY, STOCK_JSON_TRUTH, 0, (reg[n].table->head.flags & (u32)OP1F_SEQ_SYNTH_ONLY) ? 1 : 0);
     STOCK_JSON_APPEND(STOCK_JSON_PLACE(document, KEY_LIST), row);
@@ -548,8 +588,13 @@ static SEQ_APART void sequencers_read(int answer, void* document) {
         return;
     }
     u32 count = op1f_seq_registered;
+    if (!labels_held) {                                                             // base 82: the labels held to the list as the firmware read it
+        labels_held = 1;
+        op1f_b82_hold(label_asked, label_why, count, reg[0].name, (u32)sizeof(Registered), STOCK_JSON_MEMBER(document, KEY_LIST), label_theirs);
+        for (u32 n = 0; n < count; ++n) labels[n] = label_asked[n];
+    }
     for (u32 n = 0; n < count; ++n)
-        if (!has_row(STOCK_JSON_MEMBER(document, KEY_LIST), reg[n].name)) add_row(document, n);
+        if (!has_row(STOCK_JSON_MEMBER(document, KEY_LIST), (int)n)) add_row(document, n);   // base 82: by its number, not its text
 }
 
 // The firmware's read of its catalog, then the packs' sequencers added to it. On the thread of the start.
@@ -619,7 +664,7 @@ static SEQ_APART u32 without_rows(void* copy, const char* key, u32 effects) {
     u32 count = kind(list) == (u32)KIND_ARRAY ? STOCK_JSON_SIZE(list) : 0u, left = 0;
     for (u32 i = 0; i < count; ++i) {
         const void* row = STOCK_JSON_ELEMENT(list, i);
-        if (effects == 4u ? op1f_drum_row_is(row) != 0 : effects == 3u ? op1f_lfos_row_is(row) != 0 : effects == 2u ? op1f_engines_row_is(row) != 0 : effects ? op1f_effects_row_is(row) != 0 : row_named(row, 0) != 0) ++left;   // R6: the engines' too
+        if (effects == 4u ? op1f_drum_row_is(row) != 0 : effects == 3u ? op1f_lfos_row_is(row) != 0 : effects == 2u ? op1f_engines_row_is(row) != 0 : effects ? op1f_effects_row_is(row) != 0 : row_ours(row, -1) != 0) ++left;   // R6: the engines' too
         else STOCK_JSON_APPEND(keep, row);
     }
     STOCK_JSON_ASSIGN(STOCK_JSON_PLACE(copy, key), keep);
@@ -640,7 +685,7 @@ extern "C" int op1f_seq_catalog_write(void* path, void* document) {
     u32 sequencers = 0, rows = 0, synth_rows = 0, lfo_rows = 0, drum_rows = 0;
     if (op1f_seq_registered != 0) {
         const void* list = STOCK_JSON_MEMBER(document, KEY_LIST);
-        sequencers = kind(list) == (u32)KIND_ARRAY && has_row(list, 0) ? 1u : 0u;
+        sequencers = kind(list) == (u32)KIND_ARRAY && has_row(list, -1) ? 1u : 0u;
     }
     if (effects != 0) {
         const void* list = STOCK_JSON_MEMBER(document, KEY_FX_LIST);
@@ -684,26 +729,84 @@ extern "C" int op1f_seq_catalog_write(void* path, void* document) {
 
 static volatile u32 frames_seen;                        // the display thread's frames: 0 before the first
 
-// Whether a registered sequencer serves a host: one for the synth only never serves the drum.
-static int serves(u32 n, u32 host) {
-    return host == 0 || (reg[n].table->head.flags & (u32)OP1F_SEQ_SYNTH_ONLY) == 0;
+// Base 86: whether a registered sequencer is for the drum only: the word behind the label, where the table holds one.
+// One that says the synth only as well is the synth's, as every base before takes it.
+static int drum_only(u32 n) {
+    const Op1fSequencer* q = reg[n].table;
+    if (q->head.bytes < (u32)SEQ_MORE_BYTES || (q->head.flags & (u32)OP1F_SEQ_SYNTH_ONLY) != 0) return 0;
+    return (*(const u32*)((const u8*)q + (u32)SEQ_MORE_AT) & (u32)SEQ_DRUM_ONLY) != 0;
 }
 
-// The name lookup: the type of one of ours, or -1 for the firmware's own answer. And at the start (before the first
-// frame) `endless` for a host whose kept choice is registered now: that one, put back.
-extern "C" int op1f_seq_type_of(const void* name) OP1F_NAMED("op1f_seq_type_of");
-extern "C" int op1f_seq_type_of(const void* name) {
-    const u8* object = (const u8*)name;
+// Whether a registered sequencer serves a host: one for the synth only never serves the drum, and (base 86) one for the
+// drum only never the synth.
+static int serves(u32 n, u32 host) {
+    return host == 0 ? !drum_only(n) : (reg[n].table->head.flags & (u32)OP1F_SEQ_SYNTH_ONLY) == 0;
+}
+
+// The text of the firmware's string object copied into sixteen bytes and ended: 0 for one no sequencer's name or label
+// can be (empty, or longer than fifteen).
+static int text_asked(const void* string, char* to) {
+    const u8* object = (const u8*)string;
     u32 length = *(const u32*)(object + STRING_LENGTH);
     u32 room = *(const u32*)(object + STRING_ROOM);
     const char* text = room >= (u32)STRING_INLINE ? *(const char* const*)(object + STRING_TEXT) : (const char*)(object + STRING_TEXT);
-    if (length == 0 || length >= (u32)NAME_ROOM || text == 0) return -1;
+    if (length == 0 || length >= (u32)NAME_ROOM || text == 0) return 0;
+    for (u32 i = 0; i < length; ++i) to[i] = text[i];
+    to[length] = 0;
+    return 1;
+}
+
+// Base 86: for each row of every list the firmware makes from its catalog but the effect list's, asked through base 60's
+// place (op1f_effect_hide_row, module/build_b60_effect_hide.cpp) with the list's vector and the row's text: the text the
+// row of a sequencer for the drum only shows, in the synth's list of sequencers, and the row is passed by; 0 for every
+// other row. The rows are told by their text, which no other row of that list shows (the names and base 82's labels are
+// held apart). On the thread that makes the list; no line, no call.
+extern "C" const char* op1f_seq_hide_row(u32 rows, const void* type) OP1F_NAMED("op1f_seq_hide_row");
+extern "C" const char* op1f_seq_hide_row(u32 rows, const void* type) {
+    if (rows != (u32)SYNTH_LIST || op1f_seq_registered == 0 || type == 0) return 0;
     char asked[NAME_ROOM];
-    for (u32 i = 0; i < length; ++i) asked[i] = text[i];
-    asked[length] = 0;
+    if (!text_asked(type, asked)) return 0;
+    u32 count = op1f_seq_registered;
+    for (u32 n = 0; n < count; ++n) {
+        const char* shown = labels[n] ? labels[n] : reg[n].name;
+        if (drum_only(n) && same_text(asked, shown)) return shown;
+    }
+    return 0;
+}
+
+// Base 86: the number (`id`) of the row the list of sequencers opens on, the synth's list and the drum's: the row of the
+// type in use. The firmware's own lookup finds it by the sequencer's name among the rows of the synth's list, for the
+// drum's too: a row that is not there (one for the drum only), or that shows a label in place of its name, is not
+// found, and the list opens on its first row. One of ours is answered by its number; any other by the firmware.
+extern "C" u32 op1f_seq_list_row(u32 type) OP1F_NAMED("op1f_seq_list_row");
+extern "C" u32 op1f_seq_list_row(u32 type) {
+    int n = registered_of(type);
+    return n >= 0 ? (u32)ID_FIRST + (u32)n : STOCK_SEQ_ROW(type);
+}
+
+// Base 86: the type of `endless`, which the firmware answers for a name it does not know, with an error in the log.
+static int fallback_type() {
+    for (u32 i = 0; i < (u32)STOCK_TYPES; ++i)
+        if (same_text(stock_name(i), FALLBACK)) return (int)stock_type(i);
+    return -1;
+}
+
+// The name lookup: the type of one of ours, or -1 for the firmware's own answer. And at the start (before the first
+// frame) `endless` for a host whose kept choice is registered now: that one, put back. Base 82: one of ours is found by
+// its label too, the text its row shows (no other row shows it or is named so). Base 86: one of ours that is not for the
+// host (the owner's choice from before its pack said so) is answered by `endless`.
+extern "C" int op1f_seq_type_of(const void* name) OP1F_NAMED("op1f_seq_type_of");
+extern "C" int op1f_seq_type_of(const void* name) {
+    char asked[NAME_ROOM];
+    if (!text_asked(name, asked)) return -1;
     u32 count = op1f_seq_registered, host = host_now();
-    for (u32 i = 0; i < count; ++i)
-        if (same_text(asked, reg[i].name) && serves(i, host)) return (int)(TYPE_FIRST + i);
+    for (u32 i = 0; i < count; ++i) {
+        const char* label = labels[i];
+        if (!same_text(asked, reg[i].name) && (label == 0 || !same_text(asked, label))) continue;
+        if (serves(i, host)) return (int)(TYPE_FIRST + i);
+        if (frames_seen == 0) turned_away[host] = i + 1;                            // base 86: said at the first frame
+        return fallback_type();
+    }
     if (frames_seen == 0 && kept_state == KEPT_READ && same_text(asked, FALLBACK)) {
         for (u32 i = 0; i < count; ++i)
             if (same_text(kept_name[host], reg[i].name) && serves(i, host)) {
@@ -815,6 +918,7 @@ static void seq_tick(Player* p, u32 pulse) {
     u32 next = last < 0 ? pulse : ((u32)last + 1u == (u32)PULSE_WRAP ? 0u : (u32)last + 1u);
     last_pulse[host] = (int)pulse;
     ++counts[n][C_TICKS];
+    ++op1f_usage_seq[reg[n].slot];                                                  // the usage's per-card count
     if (q->tick) {
         Op1fTick t;
         t.bytes = sizeof(Op1fTick);
@@ -947,6 +1051,178 @@ extern "C" void* op1f_seq_controller() {
     return &controller;
 }
 
+// ---------------------------------------------------------------- sequencers hosted by a pack
+
+// A pack may play another pack's sequencer inside its own (seqtrain's car of another sequencer): it finds the table
+// with op1f_seq_other and calls it through op1f_guest_tick, op1f_guest_key and op1f_guest_run, never by itself. While
+// such a call runs, the guest's op1f_note_on and op1f_note_off do not reach the instrument: they are handed to the
+// host's sink, and what the sink answers is what the guest is answered. The sink is called as if from the host's own
+// tick, key or run (a record of the host's around it), so that the notes it plays on, by its own op1f_note_on, are the
+// host's: in the host's list, ended by the base when the host's sequencer stops. The guest's notes are in no list of
+// the base's: the host keeps what it was handed and ends it itself after the guest's run(STOP).
+//
+// A guest is in one hosted call at a time (`busy`, taken in one masked instant): a second call while one runs, on
+// another thread or from inside the sink, is refused with OP1F_BUSY, and so is every call while the guest is the
+// chosen sequencer of the synth or the drum itself: a sequencer is played by one at a time, never ticked twice.
+// Nothing is kept between two calls but the period's counts, which the guest's line says as its own.
+typedef int (*Op1fNoteSink)(void* context, unsigned what, unsigned note, unsigned velocity, unsigned flags);
+enum { HOST_BUSY = -9 };                                // OP1F_BUSY (module/build_r6e_card.h)
+enum { HOSTING_REACH = 8192 };                          // as the cards unit's CALLING_REACH: a call on this stack stands within it
+// Hosted calls at once, and the call records always left free for other threads' calls (see guest_call).
+enum { HOSTED_DEPTH_MOST = 2, HOSTED_RECORDS_SPARE = 3 };
+
+struct Hosting { u32 busy, host_slot, kind, sp; Op1fNoteSink sink; void* context; };
+static Hosting hosting[SEQ_MOST];
+
+// A host that takes its guests' bends (op1f_guest_bends), by the host's registration; and the guest
+// whose page stands in for the host's (op1f_guest_show): (host registration + 1) | (guest registration + 1) << 8, 0 none.
+enum { OP1F_NOTE_BENDS_ = 2 };                          // OP1F_NOTE_BENDS (module/build_r6e_card.h)
+static u8 bends_taken[SEQ_MOST];
+static volatile u32 guest_shown;
+static int registration_of_slot(int slot) {
+    u32 count = op1f_seq_registered;
+    for (u32 n = 0; n < count; ++n) if (slot >= 0 && reg[n].slot == (u32)slot) return (int)n;
+    return -1;
+}
+
+static int registered_table(const Op1fSequencer* q) {
+    u32 count = op1f_seq_registered;
+    for (u32 n = 0; n < count; ++n)
+        if (q && reg[n].table == q) return (int)n;
+    return -1;
+}
+
+// The sequencers of the other packs: the table of the `which`th registered (from 0, in the list's order), the
+// caller's own left out; 0 past the last, and before the registration (the catalog's first read). From any thread.
+extern "C" const Op1fSequencer* op1f_seq_other(const Op1fCard* card, unsigned which) OP1F_NAMED("op1f_seq_other");
+extern "C" const unsigned op1f_seqhost_1 OP1F_NAMED("op1f_seqhost_1");
+const unsigned op1f_seqhost_1 = 1;                      // the mark: its address is not 0 on a base that has the names above
+extern "C" const Op1fSequencer* op1f_seq_other(const Op1fCard* card, unsigned which) {
+    int slot = slot_of(card);
+    if (slot < 0) return 0;
+    u32 count = op1f_seq_registered;
+    for (u32 n = 0; n < count; ++n) {
+        if (reg[n].slot == (u32)slot) continue;
+        if (which-- == 0) return reg[n].table;
+    }
+    return 0;
+}
+
+// The guest whose hosted call stands around the caller on this stack, when the caller is that guest's card: its
+// registration, else -1.
+static int hosted(const Op1fCard* card) {
+    int slot = slot_of(card);
+    if (slot < 0) return -1;
+    u32 here = (u32)&slot, count = op1f_seq_registered;
+    for (u32 n = 0; n < count; ++n) {
+        const Hosting* h = &hosting[n];
+        if (h->busy && reg[n].slot == (u32)slot && h->sp >= here && h->sp - here < (u32)HOSTING_REACH && op1f_cards_inside(card)) return (int)n;
+    }
+    return -1;
+}
+
+// A guest's note handed to its host's sink, the host's record around it.
+static int to_sink(int n, u32 what, u32 note, u32 velocity, u32 flags) {
+    const Hosting* h = &hosting[n];
+    Op1fCallKept kept;
+    op1f_cards_call_in(h->kind, h->host_slot, &kept);
+    int answer = h->sink(h->context, what, note, velocity, flags);
+    op1f_cards_call_out(h->kind, &kept);
+    if (what <= (u32)OP1F_NOTE_BEGINS) ++counts[n][what == (u32)OP1F_NOTE_BEGINS ? C_ONS : C_OFFS];
+    return answer ? 1 : 0;
+}
+
+// A guest's bend handed to its host's sink, where the host takes bends (op1f_guest_bends): the cents held to -4800 to
+// 4800, as op1f_seq_pitch holds them. 0 where the host takes none.
+static int bend_to_sink(int n, u32 note, int cents) {
+    int h = registration_of_slot((int)hosting[n].host_slot);
+    if (h < 0 || !bends_taken[h]) return 0;
+    if (cents > (int)CENTS_MOST) cents = CENTS_MOST;
+    if (cents < -(int)CENTS_MOST) cents = -(int)CENTS_MOST;
+    return to_sink(n, OP1F_NOTE_BENDS_, note, (u32)cents, 0);
+}
+
+// One hosted call: checked, the guest taken, its function called under a record of its own, the guest given back.
+static int guest_call(const Op1fCard* card, const Op1fSequencer* guest, u32 kind, u32 host, const void* event, u32 how,
+                      Op1fNoteSink sink, void* context) {
+    int slot = slot_of(card), n = registered_table(guest);
+    if (slot < 0 || n < 0 || reg[n].slot == (u32)slot || !sink || host > 1u || !serves((u32)n, host) || (kind != (u32)OP1F_CALL_RUN && !event))
+        return OP1F_BAD_NAME;
+    if (!op1f_cards_inside(card)) return OP1F_NOT_NOW;
+    u32 type = (u32)(TYPE_FIRST + n);
+    if (type_of_host(0) == type || type_of_host(1) == type) return HOST_BUSY;
+    // Each hosted level takes two of the call records (one here for the guest, one in to_sink for the host's sink), and
+    // the table holds eight: refused with OP1F_BUSY past HOSTED_DEPTH_MOST hosted calls at once (counted over all threads), or
+    // when fewer than HOSTED_RECORDS_SPARE + 2 records are free (the two this level takes), so that a train of hosted cars
+    // leaves HOSTED_RECORDS_SPARE places for other threads' calls.
+    if (op1f_cards_records_free() < (u32)(HOSTED_RECORDS_SPARE + 2)) return HOST_BUSY;   // asked before the level takes its two
+    Hosting* h = &hosting[n];
+    u32 here = 0, mask, depth = 0;
+    MASK_OFF(mask);
+    for (u32 k = 0; k < (u32)SEQ_MOST; ++k) if (hosting[k].busy) ++depth;
+    int taken = h->busy == 0 && depth < (u32)HOSTED_DEPTH_MOST;
+    if (taken) { h->busy = 1; h->host_slot = (u32)slot; h->kind = kind; h->sp = (u32)&here; h->sink = sink; h->context = context; }
+    MASK_ON(mask);
+    if (!taken) return HOST_BUSY;
+    Op1fCallKept kept;
+    op1f_cards_call_in(kind, reg[n].slot, &kept);
+    if (kept.who == 0) { h->busy = 0; return HOST_BUSY; }                           // every place taken: the guest is not called
+    int answer = 0;
+    if (kind == (u32)OP1F_CALL_TICK) {
+        if (guest->tick) guest->tick((const Op1fTick*)event);
+        ++counts[n][C_TICKS];
+        ++op1f_usage_seq[reg[n].slot];                                              // the usage's per-card count, as seq_tick's
+    } else if (kind == (u32)OP1F_CALL_KEY) {
+        if (guest->key) answer = guest->key((const Op1fKey*)event) ? 1 : 0;
+        ++counts[n][C_KEYS];
+        if (answer) ++counts[n][C_TAKEN];
+    } else if (guest->run) {
+        guest->run(host, how);
+    }
+    op1f_cards_call_out(kind, &kept);
+    h->busy = 0;
+    return answer;
+}
+
+extern "C" int op1f_guest_tick(const Op1fCard* card, const Op1fSequencer* guest, const Op1fTick* now, Op1fNoteSink sink, void* context) OP1F_NAMED("op1f_guest_tick");
+extern "C" int op1f_guest_tick(const Op1fCard* card, const Op1fSequencer* guest, const Op1fTick* now, Op1fNoteSink sink, void* context) {
+    return guest_call(card, guest, OP1F_CALL_TICK, now ? now->host : 2u, now, 0, sink, context);
+}
+extern "C" int op1f_guest_key(const Op1fCard* card, const Op1fSequencer* guest, const Op1fKey* event, Op1fNoteSink sink, void* context) OP1F_NAMED("op1f_guest_key");
+extern "C" int op1f_guest_key(const Op1fCard* card, const Op1fSequencer* guest, const Op1fKey* event, Op1fNoteSink sink, void* context) {
+    return guest_call(card, guest, OP1F_CALL_KEY, event ? event->host : 2u, event, 0, sink, context);
+}
+extern "C" int op1f_guest_run(const Op1fCard* card, const Op1fSequencer* guest, unsigned host, unsigned how, Op1fNoteSink sink, void* context) OP1F_NAMED("op1f_guest_run");
+extern "C" int op1f_guest_run(const Op1fCard* card, const Op1fSequencer* guest, unsigned host, unsigned how, Op1fNoteSink sink, void* context) {
+    return guest_call(card, guest, OP1F_CALL_RUN, host, 0, how, sink, context);
+}
+
+// The host's sink takes its guests' bends from now on: what OP1F_NOTE_BENDS, `velocity` the cents as an int (-4800 to
+// 4800), for a guest's op1f_note_bend and, behind the begin, for the pitch of its op1f_note_on_at.
+// Without it a guest's op1f_note_bend answers 0, as before, and its op1f_note_on_at begins a plain note. 1 taken; OP1F_BAD_NAME for a card with no sequencer.
+extern "C" int op1f_guest_bends(const Op1fCard* card) OP1F_NAMED("op1f_guest_bends");
+extern "C" int op1f_guest_bends(const Op1fCard* card) {
+    int h = registration_of_slot(slot_of(card));
+    if (h < 0) return OP1F_BAD_NAME;
+    bends_taken[h] = 1;
+    return 1;
+}
+
+// The guest's own page stands in for the sequencer's screen in place of the host's while the host is the
+// chosen sequencer of the instrument the unit is on (op1f_seq_standing); guest 0: the host's page again. Leaving the
+// sequencer's screen ends it. Only words are written (any thread): the cards unit places the page at its next frame,
+// tells the guest's `shown` and hands it the keys and knobs as to the page on the screen. 1 taken, else OP1F_BAD_NAME.
+extern "C" int op1f_guest_show(const Op1fCard* card, const Op1fSequencer* guest) OP1F_NAMED("op1f_guest_show");
+extern "C" int op1f_guest_show(const Op1fCard* card, const Op1fSequencer* guest) {
+    int slot = slot_of(card), h = registration_of_slot(slot);
+    if (h < 0) return OP1F_BAD_NAME;
+    if (!guest) { guest_shown = 0; return 1; }
+    int n = registered_table(guest);
+    if (n < 0 || reg[n].slot == (u32)slot) return OP1F_BAD_NAME;
+    guest_shown = (u32)(h + 1) | (u32)(n + 1) << 8;
+    return 1;
+}
+
 // ---------------------------------------------------------------- notes out, for a pack
 
 // The registration of the card's whose sequencer is chosen for the instrument the unit is on, when a note may be
@@ -997,6 +1273,12 @@ static int drum_semitones(int cents) {
 // whole semitones in the note-on's fifth, the fourth 0. Each instrument leaves the other's word alone.
 static int begin(const Op1fCard* card, u32 note, u32 velocity, u32 flags, int cents, int at) {
     if (note > 127u || velocity == 0 || velocity > 127u) return 0;
+    int guest = hosted(card);                                                      // a hosted sequencer's note goes to its host
+    if (guest >= 0) {
+        int answer = to_sink(guest, OP1F_NOTE_BEGINS, note, velocity, flags);
+        if (answer && at && cents) bend_to_sink(guest, note, cents);               // op1f_note_on_at: its pitch as a bend behind the begin
+        return answer;
+    }
     u32 host;
     int n = playing_for(card, &host);
     if (n < 0) return 0;
@@ -1036,6 +1318,8 @@ extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned veloci
 
 extern "C" int op1f_note_off(const Op1fCard* card, unsigned note, unsigned flags) {
     if (note > 127u) return 0;
+    int guest = hosted(card);
+    if (guest >= 0) return to_sink(guest, OP1F_NOTE_ENDS, note, 0, flags);
     u32 host;
     int n = playing_for(card, &host);
     if (n < 0) return 0;
@@ -1080,6 +1364,8 @@ extern "C" u32 op1f_seq_pitch(u32 note, int cents) {
 
 extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) {
     if (note > 127u) return 0;
+    int guest = hosted(card);                                                      // a hosted sequencer bends nothing
+    if (guest >= 0) return bend_to_sink(guest, note, cents);                       // unless its host takes bends
     u32 host;
     if (playing_for(card, &host) < 0) return 0;
     // The bend is asked on the synth only: the instrument word first, then the synth's list of this pack's notes.
@@ -1102,6 +1388,7 @@ extern "C" const unsigned op1f_note_at_drum_1 OP1F_NAMED("op1f_note_at_drum_1");
 const unsigned op1f_note_at_drum_1 = 1;
 
 extern "C" int op1f_seq_restart(const Op1fCard* card) {
+    if (hosted(card) >= 0) return 0;                                               // nor sets the clock back
     u32 host;
     if (playing_for(card, &host) < 0) return 0;
     if (!STOCK_RESTART_ALLOWED()) return 0;
@@ -1112,10 +1399,12 @@ extern "C" int op1f_seq_restart(const Op1fCard* card) {
 // ---------------------------------------------------------------- for the cards unit
 
 extern "C" int op1f_seq_standing(Op1fStanding* out) {
-    if (W32(MODE) != (u32)SEQ_MODE) return 0;
+    if (W32(MODE) != (u32)SEQ_MODE) { guest_shown = 0; return 0; }                // off the screen, the host's page next time
     u32 host = host_now();
     int n = registered_of(type_of_host(host));
     if (n < 0) return 0;
+    u32 shown = guest_shown, g = (shown >> 8) - 1u;                                 // the host's guest in its place
+    if (shown && (shown & 0xffu) == (u32)n + 1u && g < op1f_seq_registered && serves(g, host)) n = (int)g;
     u32 how = 0;
     if (W8(host == 0 ? ON_SYNTH : ON_DRUM) == 0) how |= OP1F_SHOWN_OFF;
     if (overlay_covered != 0) how |= OP1F_SHOWN_COVERED;
@@ -1154,8 +1443,17 @@ static void say_start() {
     } else if (asks_seen) {
         u32 count = op1f_seq_registered;
         for (u32 n = 0; n < count; ++n)
-            STOCK_LOG(3, LOG_FILE, 1, "seq: '%s' of '%s' is in the list of sequencers as number %u, %s", reg[n].name, pack_name(reg[n].slot), (u32)(ID_FIRST + n),
-                      (reg[n].table->head.flags & (u32)OP1F_SEQ_SYNTH_ONLY) ? "for the synth only" : "for the synth and the drum");
+            STOCK_LOG(3, LOG_FILE, 1, "seq: '%s' of '%s' is in the list of sequencers as number %u, %s%s%s%s", reg[n].name, pack_name(reg[n].slot), (u32)(ID_FIRST + n),
+                      !serves(n, 1) ? "for the synth only" : !serves(n, 0) ? "for the drum only" : "for the synth and the drum",
+                      labels[n] ? ", shown as '" : "", labels[n] ? labels[n] : "", labels[n] ? "'" : "");   // base 82: its label
+        for (u32 n = 0; n < count; ++n) {                                           // base 82: a label that does not show, each
+            if (label_why[n] == (u8)OP1F_B82_TAKEN)
+                STOCK_LOG(2, LOG_FILE, 40, "seq: the label '%s' of '%s' of '%s' is left aside: another row of the list of sequencers shows it or is named so; its row shows its name",
+                          (const char*)reg[n].table + (u32)OP1F_B82_AT_SEQUENCER, reg[n].name, pack_name(reg[n].slot));
+            else if (label_why[n] == (u8)OP1F_B82_NOT_IN_ORDER)
+                STOCK_LOG(2, LOG_FILE, 40, "seq: the label of '%s' of '%s' is left aside: it is not 1 to 15 characters of a-z, 0-9, '-' and '_'; its row shows its name",
+                          reg[n].name, pack_name(reg[n].slot));
+        }
         STOCK_LOG(3, LOG_FILE, 5, "seq: %u sequencer(s) of the packs added to the list", count);
     }
     if (kept_state == KEPT_LONG || kept_state == KEPT_UNREAD || kept_state == KEPT_MALFORMED)
@@ -1163,6 +1461,9 @@ static void say_start() {
                   kept_state == KEPT_LONG ? "the file is longer than 64 bytes" : kept_state == KEPT_UNREAD ? "the file could not be read" : "the file is not two lines of a name each");
     for (u32 host = 0; host < 2u; ++host)
         if (put_back[host]) STOCK_LOG(3, LOG_FILE, 8, "seq: '%s' put back for the %s: it was chosen before a start without it", reg[put_back[host] - 1].name, HOSTS[host]);
+    for (u32 host = 0; host < 2u; ++host)                                           // base 86: what it has instead, say_chosen's line says
+        if (turned_away[host])
+            STOCK_LOG(3, LOG_FILE, 41, "seq: the %s was set to '%s', which is for the %s only: it has another now", HOSTS[host], reg[turned_away[host] - 1].name, HOSTS[1u - host]);
 }
 
 // The sequencers the start chose, at the first frame only. A pick is said by the line of the kept choice once it

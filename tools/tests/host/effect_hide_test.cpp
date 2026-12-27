@@ -32,6 +32,9 @@ u32 mock_effect_list;
 extern "C" volatile unsigned mock_effects_registered;
 volatile unsigned mock_effects_registered;
 static u32 other_list;
+// The sequencers' unit (base 86), asked for every other list's rows: what it was asked last, and what it answers.
+static u32 seq_asked_list; static const void* seq_asked_row; static int seq_asked; static const char* seq_answer;
+extern "C" const char* op1f_seq_hide_row(u32 rows, const void* type) { ++seq_asked; seq_asked_list = rows; seq_asked_row = type; return seq_answer; }
 
 #include "../../../module/build_b60_effect_hide.cpp"
 
@@ -109,8 +112,15 @@ int main() {
     CHECK(op1f_effect_hide_rows_out == 2);
     CHECK(op1f_effect_shown(DELAY) == 0 && op1f_effect_shown(CWO) == 0 && op1f_effect_shown(GRID) == 1);
 
-    // Another list of the walk (the engines', the LFOs'): never touched, whatever its rows are called.
+    // Another list of the walk (the engines', the LFOs'): never touched, whatever its rows are called. Its rows are handed
+    // to the sequencers' unit as they came, and its answer is the place's (base 86); the effect list's never are.
+    CHECK(seq_asked == 0);
     CHECK(row("delay", (u32)&other_list) == 0);
+    CHECK(seq_asked == 1 && seq_asked_list == (u32)&other_list);
+    Str drummy = in_place("kilo"); seq_answer = "kilo";
+    CHECK(op1f_effect_hide_row((u32)&other_list, &drummy) == seq_answer && seq_asked_row == &drummy);
+    seq_answer = 0;
+    CHECK(op1f_effect_hide_rows_out == 2 && row("grid") == 0 && seq_asked == 2);
     // A pack's effect, a name not the unit's, a name that only begins like one, the vocoder: as the firmware.
     set_a |= 1u << VOC;
     CHECK(row("juneaux") == 0 && row("delayed") == 0 && row("dela") == 0 && row("vocoder") == 0 && row("") == 0);

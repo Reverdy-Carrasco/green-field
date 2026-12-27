@@ -5,13 +5,13 @@
   "categories": [
     "effects"
   ],
-  "description": "A wet channel (reverb, delay or slip) beside an always-listening micro-looper. After the Chase Bliss MOOD MKII; not affiliated.",
+  "description": "Reverb, delay or slip beside an always-listening micro-looper. Inspired by the Chase Bliss MOOD MKII. Independent pack.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "b79cc6b432c09bd78247678acaeb118ac16ac5b5",
+  "commit": "9c2748b533e6e98f26d86258849dc582d26843ac",
   "path": "muud/muud.pack",
-  "sha256": "f89469045300b7c2a2d2f80b6c2192f28e2276f43dfb9d99f0edded671ed4869",
-  "bytes": 64924,
-  "version": 1,
+  "sha256": "812e38669715b8b6a66a6ac8b7ee6ca43b20d29dda755b0f9d90d3ee541745c3",
+  "bytes": 79932,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],

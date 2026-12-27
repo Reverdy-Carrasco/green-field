@@ -2,14 +2,17 @@
   "id": "pong",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/pong/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Stereo delay with Table timing, tempo sync, repeats, stereo spin and input level.",
+  "description": "Rally the signal across the table. Bend tape delay in real time, wear down repeats or send them back and forth in stereo doubles.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/pong.pack",
-  "version": 18,
+  "version": 45,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],

@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/theme_console/picture.png"
+  },
+  "manual": {
+    "path": "packs/theme_console/README.md"
   }
 }

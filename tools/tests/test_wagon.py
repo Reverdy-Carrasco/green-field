@@ -1,7 +1,8 @@
 """The pack tool and an effect's wagon picture (module/op1f_wagon_art.h, docs/level-8.md "Your own wagon picture").
 
-The example crush, built once as it is and once with a wagon named in its ask: the tool writes the ask's table 184
-bytes long with the picture's address at +180, links it as an address of the pack's own, and `check` reads it back.
+The example crush, which declares wagons, built once as it is and once with a wagon named in its ask: the tool writes
+the ask's table 188 bytes long with the picture's address at +180 (0 for none) and the wagons word at +184, links the
+picture as an address of the pack's own, and `check` reads both back.
 Needs the toolchain in open-xy/ (docs/build.md)."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -48,13 +49,14 @@ def built(folder, wagon):
 class AWagonPicture(unittest.TestCase):
     def test_an_effect_that_names_one_is_built_and_read_back(self):
         with tempfile.TemporaryDirectory() as folder:
-            self.assertIn("shown, a wagon's picture", built(folder, True))
+            self.assertIn("shown, a wagon's picture, wagons", built(folder, True))
 
-    def test_an_effect_without_one_keeps_its_180_bytes(self):
+    def test_an_effect_without_one_has_no_picture(self):
         with tempfile.TemporaryDirectory() as folder:
             words = built(folder, False)
         self.assertIn("effect 'crush'", words)
-        self.assertNotIn("wagon", words)
+        self.assertIn("shown, wagons", words)
+        self.assertNotIn("a wagon's picture", words)
 
 
 if __name__ == "__main__":

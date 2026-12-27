@@ -82,7 +82,9 @@ A listed entry, pinned or followed, may also name its `manual`, which the instal
 a .md file in the pack's own repository, read where its changes file is read (the head of the branch it follows, or of
 the default branch), so that its author changes it without a pull request here. That file, downloaded with the
 pack's, is held to 64 KB at most, text in UTF-8 with no NUL character, and at most twelve pictures, each a Markdown
-image alone on its line (outside a fenced block), which are counted and not downloaded. The base names none.
+image alone on its line (outside a fenced block), which are counted and not downloaded. The base names none. Beside
+its path it may name `unit`, a second such file laid out on the unit's own screen instead of the first: judged, read
+and held exactly as the path is. A `unit` with no path is refused.
 
 A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
@@ -140,6 +142,18 @@ repository has a profile for the new one. A pinned entry may come to follow a br
 any other. With `--fetch`, only the entries that are new or name another file or another branch are downloaded then,
 a followed entry whose version, firmware, needs or folders changed, and an entry whose beta changed.
 
+Every new effect the listing takes runs on a host's wagons (WAGONS_SINCE, a rule of the listing). So with `--before`, a
+listed entry whose file is read is held to one rule more: an effect new to the listing, but a layer, declares wagons
+("wagons": true). Listed for the first time in the change (new, or a reserved entry listed at last), each effect its
+card asks for is new. Updating an entry offered before (one of the same id, or for a pack that takes a new name with
+`formerly`, its former entry) with another file (another repository, commit, path, branch, SHA-256, version or
+firmware), an effect its file listed before did not have is new, and an effect that file declared wagons on still
+declares them; one that file had without them may stay so. That is held with `--fetch`, which then downloads the file
+listed before too, from where the listing before named it, when the new file has an effect without wagons. What cannot
+be held so is not refused but said on the entry's ok line, "its wagons not held: why", for the review: that file not
+downloaded or not read, or the new file's card not read. An entry that names the same file is never refused for it. A
+beta's file and a followed entry's later heads are not held to it.
+
 What it does not hold, and the review does: that the source at the commit is what the author says, and that the
 pack does what its description says on a unit. Nobody holds a followed entry's later versions so: each new commit on
 its branch reaches owners unread. It answers 0 when the folder and every entry are in order, 1 otherwise.
@@ -195,8 +209,10 @@ PICTURE = "picture"                                             # a listed entry
 FILES = "files"                                                 # a listed entry's extra files, put into the pack's own folders on install
 CHANGES = "changes"                                             # a listed or bundled entry's notes of each version, newest first
 MANUAL = "manual"                                               # a listed entry's manual, a Markdown file in its own repository
+MANUAL_KEYS = ("path", "unit")                                  # its files: the page's manual, and the unit's when it differs
 FORMERLY = "formerly"                                           # a renamed pack's entry: the id of the retired entry it replaces
 FORMERLY_HOLDERS = ("listed", "retired")                        # the statuses whose entries may name one
+NOTE = "note"                                                   # a retired entry's one sentence to an owner who still has the pack
 STAGE = "stage"                                                 # a listed pack still being worked on, a beta of its own
 STAGES = ("beta",)                                              # its values: one
 BETA = "beta"                                                   # a stable entry's next version in test: a branch of its own
@@ -205,7 +221,7 @@ REPORT = "report"                                               # where a beta's
 REPORT_LONGEST = 300                                            # its characters at most, as a manual's link (builder/manual.mjs)
 REPORT_FORM = re.compile(r"https://[^\s\x00-\x1f\x7f]+")        # no space and no control character
 OFFERED = ("listed", "retired")                                 # the statuses of an entry owners have had: none gains a stage
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY, STAGE, BETA, REPORT))
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY, STAGE, BETA, REPORT, NOTE))
 MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
 MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
 FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
@@ -364,6 +380,41 @@ def declared(data):
     return "; ".join(said) or None
 
 
+WAGONS_SINCE = 81                                               # the base from which every new effect listed declares wagons
+NO_WAGONS = ("its effect '%s' is new to the listing and does not declare wagons: \"wagons\": false keeps an effect that "
+             "runs without wagons today as it is, one its file listed before had; \"wagons\": true is for code written to "
+             "take places 32 to 95 (OP1F_PLACE_HOSTED + n) and keep its own settings per wagon, and a new effect is "
+             "written that way and says true (docs/level-8.md, \"Your effect on a wagon\")")
+DROPPED_WAGONS = ("its effect '%s' declared wagons and no longer does: a new version keeps \"wagons\": true on an effect "
+                  "whose file listed before declared it (docs/level-8.md)")
+WAGONS_NOT_HELD = ", its wagons not held: %s"                   # on the ok line, for the review: what the check could not hold
+
+
+def effect_wagons(data):
+    """The effects a file's card asks for, but layers, each with whether it declares wagons ("wagons": true, base 44):
+    {name: True or False}, empty for a file whose card asks for no effect; an ask not in order is left out (the card's
+    faults say it). None for a file whose card or asks cannot be read (`unread` says why): a file too large, or with a
+    name that would cost its reading dear, is not read, as `declared` reads none."""
+    if len(data) > LARGEST or long_name(data):
+        return None
+    try:
+        card = pack_build.card_in(data)
+        tables = pack_build.ask_tables(data) if card is not None and card["level"] >= PLACES_KIND else []
+    except UNREADABLE:
+        return None
+    effect = pack_build.ASK_KINDS_OF_LEVEL[max(pack_build.ASK_KINDS_OF_LEVEL)]["effect"]
+    return {ask[1]: bool(ask[4].get("wagons")) for kind, _size, _what, ask, wrong in tables
+            if kind == effect and ask is not None and not wrong and len(ask) >= 5 and isinstance(ask[4], dict)
+            and not ask[2] & pack_build.EFFECT_LAYER}
+
+
+def unread(data):
+    """Why effect_wagons reads no effect of a file, as a text."""
+    if len(data) > LARGEST:
+        return "the file has more than %d bytes" % LARGEST
+    return long_name(data) or "its card or its asks cannot be read"
+
+
 def is_int(value):
     return type(value) is int                                   # JSON's true and false are no numbers here
 
@@ -516,19 +567,31 @@ def changes_file_faults(entry, data, most_version=None):
     return ["its changes file: %s" % fault for fault in changes_list_faults(value["changes"], most_version, "the pack file's")]
 
 
+def manual_files(entry):
+    """The keys of a listed entry's manual that name a file, in the order they are read: `path`, the manual the install
+    page shows, and `unit` when it is there, the one laid out for the unit's own screen."""
+    manual = entry.get(MANUAL)
+    return [key for key in MANUAL_KEYS if isinstance(manual, dict) and isinstance(manual.get(key), str)]
+
+
 def manual_faults(entry, status):
-    """The form of a listed entry's manual, pinned or followed: a path alone, a .md file in the pack's own repository
-    (manual_link says where), judged as a changes path is."""
+    """The form of a listed entry's manual, pinned or followed: a path, a .md file in the pack's own repository
+    (manual_link says where), judged as a changes path is; and, when it is there, `unit`, a second such file made for
+    the unit's screen, judged exactly as the path is. A `unit` with no path is refused."""
     manual = entry[MANUAL]
     faults = [] if status == "listed" else ["only a listed entry has a manual"]
-    if not isinstance(manual, dict) or set(manual) != {"path"}:
-        return faults + ["its manual is not a path alone: a pack's manual is a .md file in its own repository, "
-                         "{\"path\": \"manual.md\"}"]
-    path = manual["path"]
-    if not plain(path, 200) or not path.lower().endswith(".md"):
-        faults.append("its manual's path is not one to two hundred plain characters ending in .md")
-    elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
-        faults.append("its manual's path is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /")
+    if not isinstance(manual, dict) or "path" not in manual or not set(manual) <= set(MANUAL_KEYS):
+        return faults + ["its manual is not a path alone, or a path and a unit: a pack's manual is a .md file in its own "
+                         "repository, {\"path\": \"manual.md\"}, and the unit's may be a second one, "
+                         "{\"path\": \"manual.md\", \"unit\": \"manual-unit.md\"}"]
+    for key in MANUAL_KEYS:
+        if key not in manual:
+            continue
+        path, what = manual[key], "its manual's path" if key == "path" else "its manual's unit path"
+        if not plain(path, 200) or not path.lower().endswith(".md"):
+            faults.append("%s is not one to two hundred plain characters ending in .md" % what)
+        elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
+            faults.append("%s is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /" % what)
     return faults
 
 
@@ -557,18 +620,19 @@ def manual_picture(line):
     return not said or (len(said) >= 2 and (said[0], said[-1]) in (('"', '"'), ("'", "'"), ("(", ")")))
 
 
-def manual_file_faults(data):
+def manual_file_faults(data, what="its manual"):
     """What is not in order with a listed entry's manual file, as texts: at most MANUAL_LARGEST bytes, text in UTF-8
     with no NUL character, and at most MANUAL_PICTURES_MOST pictures, each a Markdown image alone on its line outside a
-    fenced block. The pictures are counted, not downloaded: the install page holds each one when it shows it."""
+    fenced block. The pictures are counted, not downloaded: the install page holds each one when it shows it. `what`
+    names the file in the texts ("its unit manual" for the one made for the unit's screen, held to the same rules)."""
     if len(data) > MANUAL_LARGEST:
-        return ["its manual file has %d bytes, and a manual file has at most %d" % (len(data), MANUAL_LARGEST)]
+        return ["%s file has %d bytes, and a manual file has at most %d" % (what, len(data), MANUAL_LARGEST)]
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as problem:
-        return ["its manual file is not text in UTF-8: %s" % problem]
+        return ["%s file is not text in UTF-8: %s" % (what, problem)]
     if "\0" in text:
-        return ["its manual file holds a NUL character: a manual is text"]
+        return ["%s file holds a NUL character: a manual is text" % what]
     pictures, fenced = 0, False
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if FENCE.match(line):
@@ -576,7 +640,7 @@ def manual_file_faults(data):
         elif not fenced and manual_picture(line):
             pictures += 1
     if pictures > MANUAL_PICTURES_MOST:
-        return ["its manual file names %d pictures, and a manual names at most %d" % (pictures, MANUAL_PICTURES_MOST)]
+        return ["%s file names %d pictures, and a manual names at most %d" % (what, pictures, MANUAL_PICTURES_MOST)]
     return []
 
 
@@ -810,6 +874,11 @@ def entry_faults(entry, categories, known_firmwares):
         faults.append("a bundled entry's file lies beside the install page: its path begins with %s" % BUNDLED_IN)
     if "id" in entry and not id_in_form(entry["id"]):
         faults.append("its id is not one to fifteen plain characters that can name a file: none of / \\ : * ? \" < > |, no space or dot at either end")
+    if NOTE in entry:
+        if status != "retired":
+            faults.append("only a retired entry has a note")
+        if not plain(entry[NOTE], DESCRIPTION_MOST):
+            faults.append("its note is not one line of one to %d plain characters" % DESCRIPTION_MOST)
     if FORMERLY in entry:
         if status not in FORMERLY_HOLDERS:
             faults.append("only a listed or a retired entry names a former id")
@@ -1294,6 +1363,63 @@ def changed(entry, before):
     return True
 
 
+def offered_before(entry, before):
+    """The entry of the listing before that this one updates, or None: then the entry is listed for the first time in
+    this change, new or a reserved one listed at last. The entry of the same id, listed or bundled before; for a pack
+    that takes a new name (`formerly`), the entry of its former id, listed or retired before, which it updates."""
+    was = {old["id"]: old for old in before.get("packs", []) if isinstance(old, dict) and isinstance(old.get("id"), str)}
+    old = was.get(entry["id"])
+    if old is not None and old.get("status") in ("listed", "bundled"):
+        return old
+    former = was.get(entry[FORMERLY]) if isinstance(entry.get(FORMERLY), str) else None
+    return former if former is not None and former.get("status") in FORMERLY_HOLDERS else None
+
+
+def renewed(entry, old):
+    """Whether an entry names another pack file than it did before (`old`): another repository, commit, path, branch,
+    SHA-256, version or firmware."""
+    return any(old.get(key) != entry.get(key) for key in LOCATION + (FOLLOW, "sha256", "version", "firmware"))
+
+
+def wagons_held(entry, data, before, download, get):
+    """The rule of wagons (WAGONS_SINCE) for a listed entry whose file `data` was read as its own, against the listing
+    before the change: (faults, what the entry's ok line adds), as beta_held. Every effect new to the listing declares
+    wagons (NO_WAGONS): each effect but a layer of an entry listed for the first time, and in an entry that updates one
+    (offered_before, a new name's former entry included) and names another file, an effect its file listed before did
+    not have. An effect that file had keeps wagons if it declared them (DROPPED_WAGONS), and may stay without them if it
+    did not. That file is downloaded (`download`, from where the listing before named it) only when the new file has an
+    effect without wagons. What cannot be held so is never refused but said on the ok line, "its wagons not held", for
+    the review: the file listed before not downloaded or not read, or the new file's card not read (a file the other
+    checks refuse shows their faults alone). An entry that names the same file is not held to it, so that the packs
+    listed before keep their files and their bug fixes."""
+    old = offered_before(entry, before)
+    if old is not None and not renewed(entry, old):
+        return [], ""
+    found = effect_wagons(data)
+    if found is None:
+        return [], WAGONS_NOT_HELD % ("its card's asks were not read: %s" % unread(data))
+    if old is None:
+        return [NO_WAGONS % name for name, declares in found.items() if not declares], ""
+    if all(found.values()):
+        return [], ""
+    if not download:
+        return [], WAGONS_NOT_HELD % "its file listed before is read with --fetch only"
+    try:
+        link = raw_link(old)
+    except (AttributeError, KeyError, TypeError):               # no file named, or the listing before out of form
+        return [], WAGONS_NOT_HELD % "the listing before names no link to its file listed before"
+    if link == raw_link(entry):                                 # a followed entry's own branch head: the file listed before is gone
+        return [], WAGONS_NOT_HELD % ("its file listed before lay at its file's link now, %s" % link)
+    try:
+        earlier = effect_wagons(get(link))
+    except Exception as problem:                                # gone, or a link that does not answer: the review reads it
+        return [], WAGONS_NOT_HELD % ("its file listed before could not be downloaded from %s: %s" % (link, problem))
+    if earlier is None:
+        return [], WAGONS_NOT_HELD % ("its file listed before, from %s, could not be read" % link)
+    return ([(DROPPED_WAGONS if name in earlier else NO_WAGONS) % name       # it dropped them, or it is new to the listing
+             for name, declares in found.items() if not declares and earlier.get(name, True)], "")
+
+
 def raw_link(entry, path=None):
     """Where the install page downloads an entry's file: its repository at its commit, or at the head of the branch
     it follows; or another path there (its picture's)."""
@@ -1310,12 +1436,13 @@ def changes_link(entry):
     return RAW % (owner, name, at, urllib.parse.quote(entry[CHANGES]["path"]))
 
 
-def manual_link(entry):
+def manual_link(entry, key="path"):
     """Where the install page reads a listed entry's manual, as its changes file (changes_link): the head of the branch
-    a followed entry follows, the head of the default branch (HEAD) for a pinned one, never its commit."""
+    a followed entry follows, the head of the default branch (HEAD) for a pinned one, never its commit. `key` "unit"
+    for the manual made for the unit's screen, read at the same place."""
     owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
     at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else DEFAULT_HEAD
-    return RAW % (owner, name, at, urllib.parse.quote(entry[MANUAL]["path"]))
+    return RAW % (owner, name, at, urllib.parse.quote(entry[MANUAL][key]))
 
 
 def beta_line(entry):
@@ -1468,6 +1595,10 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
             # only a file read as the entry's: a followed one, or a pinned one of the entry's SHA-256 (file_faults reads no other)
             if data is not None and (followed or hashlib.sha256(data).hexdigest() == entry.get("sha256")):
                 told = declared(data)
+                if before is not None and entry["status"] == "listed":     # every new effect listed declares wagons (WAGONS_SINCE)
+                    found_faults, said = wagons_held(entry, data, before, download, get)
+                    faults += found_faults
+                    held += said
             if PICTURE in entry:
                 picture, shown = entry[PICTURE], None
                 if entry["status"] == "bundled":
@@ -1500,15 +1631,17 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                     held += ", its changes held"
             if (MANUAL in entry and isinstance(entry[MANUAL], dict) and isinstance(entry[MANUAL].get("path"), str)
                     and where is not None and where.startswith("https://")):   # downloaded: its manual too, from a branch head
-                link = manual_link(entry)
                 get_manual = (lambda link: fetch(link, MANUAL_LARGEST)) if get is fetch else get
-                try:
-                    manual = get_manual(link)
-                except Exception as problem:
-                    faults.append("its manual could not be downloaded from %s: %s" % (link, problem))
-                else:
-                    faults += manual_file_faults(manual)
-                    held += ", its manual held"
+                for key in manual_files(entry):                 # the page's manual, then the unit's when it names one
+                    what = "its manual" if key == "path" else "its unit manual"
+                    link = manual_link(entry, key)
+                    try:
+                        manual = get_manual(link)
+                    except Exception as problem:
+                        faults.append("%s could not be downloaded from %s: %s" % (what, link, problem))
+                    else:
+                        faults += manual_file_faults(manual, what)
+                        held += ", %s held" % what
             if FILES in entry and where is not None and where.startswith("https://"):   # downloaded: its files too, from the same place
                 get_file = (lambda link: fetch(link, FILES_LARGEST)) if get is fetch else get
                 shown = 0

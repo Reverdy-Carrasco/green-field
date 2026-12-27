@@ -6,8 +6,10 @@
 // cut at the screen's edge. Base 76: the measured cycles (set, the last kept, MOST HELD BY by them), and a pack's parts
 // back in (out of op1f_lost_first and of the box when no reason is left, else the earliest still standing; a back on a
 // pack the box does not name changes no line), the parts counted by slot and reason (a back leaves a reason another
-// part still holds; the count a byte held at 255), and TOO SLOW for an effect or a wave. The paint unit's words are a stand-in that records each call; the box's red is read from
-// the canvas. Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
+// part still holds; the count a byte held at 255), and TOO SLOW for an effect or a wave. Base 85: TOO SLOW for a stage
+// or an engine too (no UNTIL RESTART: every part switched off can come back from PERFS), and op1f_lost_can_back, PERFS's
+// question whether a pack has such a part. The paint unit's words are a stand-in that records each call; the box's red
+// is read from the canvas. Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/lost_place_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_lost_place.py runs it.
 #include <cstdio>
@@ -41,6 +43,21 @@ extern "C" int op1f_paint_text_base(void* canvas, int x, int y, const char* text
     return (n * 6 - 1) * scale;
 }
 
+// Base 77: the measuring unit's events, a stand-in that records each call.
+struct Handed { u32 slot, why, kind, ask, host; };
+static Handed handed[16];
+static int hands;
+extern "C" void op1f_usage_lost(unsigned slot, unsigned why, unsigned kind, unsigned ask, unsigned host) {
+    if (hands < 16) {
+        handed[hands].slot = slot;
+        handed[hands].why = why;
+        handed[hands].kind = kind;
+        handed[hands].ask = ask;
+        handed[hands].host = host;
+    }
+    ++hands;
+}
+
 #include "../../../module/build_b70_lost.cpp"
 
 static int failures, cases;
@@ -61,6 +78,7 @@ static void fresh_start() {                                         // a new sta
     notice_end = 0;
     redraws = 0;
     now_ms = 1000;
+    hands = 0;
 }
 static void passed(const char* name) {
     ++cases;
@@ -72,8 +90,8 @@ int main() {
 
     // Each reason's words, the box at the heap notice's corner in its look.
     static const char* const words[] = { 0, "DUB IS OFF: SOUND BUDGET FULL", "DUB IS OFF: TOO MANY SOUND PACKS", "DUB IS OFF: NO MEMORY LEFT",
-                                         "DUB IS OFF: ITS FILE IS NOT IN ORDER", "DUB IS OFF: TOO SLOW, UNTIL RESTART", "DUB IS OFF: NO MEMORY LEFT",
-                                         "DUB IS OFF: TOO SLOW" };   // base 76: OP1F_LOST_SLOW_PICK
+                                         "DUB IS OFF: ITS FILE IS NOT IN ORDER", "DUB IS OFF: TOO SLOW", "DUB IS OFF: NO MEMORY LEFT",
+                                         "DUB IS OFF: TOO SLOW" };   // base 76: OP1F_LOST_SLOW_PICK; base 85: SLOW without UNTIL RESTART
     for (u32 why = OP1F_LOST_BUDGET; why <= OP1F_LOST_SLOW_PICK; ++why) {
         fresh_start();
         op1f_lost_add(2, "dub", why);
@@ -101,15 +119,15 @@ int main() {
     op1f_lost_add(2, "gamma", OP1F_LOST_SLOW);
     frame();
     CHECK(says == 3);
-    SAID(0, "ALPHA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(0, "ALPHA IS OFF: TOO SLOW");
     SAID(1, "BETA IS OFF: ITS FILE IS NOT IN ORDER");
-    SAID(2, "GAMMA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(2, "GAMMA IS OFF: TOO SLOW");
     CHECK(said[1].y == 16 && said[2].y == 26);
     op1f_lost_add(3, "delta", OP1F_LOST_SLOW);
     op1f_lost_add(4, "epsilon", OP1F_LOST_SLOW);
     frame();
     CHECK(says == 4);
-    SAID(2, "GAMMA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(2, "GAMMA IS OFF: TOO SLOW");
     SAID(3, "AND 2 MORE");
     CHECK(pixel(30, 3 + 4 * 10 - 3 + 6 - 1) == red && pixel(30, 3 + 4 * 10 - 3 + 6) == 0);
     for (u32 slot = 5; slot < 15; ++slot) op1f_lost_add(slot, "more", OP1F_LOST_SLOW);
@@ -259,7 +277,7 @@ int main() {
     CHECK(redraws == 2);
     frame();
     CHECK(says == 1);
-    SAID(0, "DELTA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(0, "DELTA IS OFF: TOO SLOW");
     passed("the 8 s from the newest pack, started again by a pack that joins, a new box after the end");
 
     // The box under the heap's notice LOW MEMORY while it is up, back at its corner after; a held page drawn whole again
@@ -323,16 +341,16 @@ int main() {
     CHECK(op1f_lost_first(1) == 0 && box.count == 4 && box.until == 9000);   // the time not started again
     frame();
     CHECK(says == 4 && redraws == 1);                               // shorter: a held page drawn whole again
-    SAID(0, "ALPHA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(0, "ALPHA IS OFF: TOO SLOW");
     SAID(1, "GAMMA IS OFF: ITS FILE IS NOT IN ORDER");
-    SAID(2, "DELTA IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(2, "DELTA IS OFF: TOO SLOW");
     SAID(3, "AND 1 MORE");                                           // the sound budget's line gone with the pack
     op1f_lost_back(0, OP1F_LOST_SLOW);
     op1f_lost_back(2, OP1F_LOST_FORM);
     op1f_lost_back(3, OP1F_LOST_SLOW);
     frame();
     CHECK(says == 1 && box.showing && redraws == 2);
-    SAID(0, "EPSILON IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(0, "EPSILON IS OFF: TOO SLOW");
     op1f_lost_back(4, OP1F_LOST_SLOW);                              // it names no pack: it ends, with its redraw
     CHECK(!box.showing && redraws == 3);
     frame();
@@ -358,7 +376,7 @@ int main() {
     CHECK(op1f_lost_first(2) == OP1F_LOST_SLOW && box.showing && box.count == 1);
     frame();
     CHECK(says == 1);
-    SAID(0, "DUB IS OFF: TOO SLOW, UNTIL RESTART");
+    SAID(0, "DUB IS OFF: TOO SLOW");
     fresh_start();
     op1f_lost_add(2, "dub", OP1F_LOST_SLOW);
     op1f_lost_add(2, "dub", OP1F_LOST_FORM);
@@ -369,7 +387,7 @@ int main() {
     op1f_lost_back(2, OP1F_LOST_FORM);
     CHECK(op1f_lost_first(2) == OP1F_LOST_SLOW && !standing_has(held.standing[2], OP1F_LOST_FORM));
     frame();
-    SAID(0, "DUB IS OFF: TOO SLOW, UNTIL RESTART");                  // its own reason stands: its line as it was
+    SAID(0, "DUB IS OFF: TOO SLOW");                  // its own reason stands: its line as it was
     op1f_lost_add(2, "dub", OP1F_LOST_FORM);
     op1f_lost_back(2, OP1F_LOST_SLOW);
     CHECK(op1f_lost_first(2) == OP1F_LOST_BUDGET);                  // the earliest left, before FORM told again
@@ -463,6 +481,80 @@ int main() {
         CHECK(v.n == 16 && line[15] == 'N');
     }
     passed("a line cut at the screen's edge");
+
+    // Base 77: each ask lost and each part switched off handed on to the measuring unit's events, with the kind of the
+    // unit that told, before the box takes it; the memory unit's asks counted a slot, its blocks given included; a back
+    // and a call with no reason hand nothing on.
+    {
+        fresh_start();
+        op1f_lost_told(2, "dub", OP1F_LOST_BUDGET, 3, 0xffu);           // an engine, switched off by the guard
+        op1f_lost_hold(5, "sampler", 0, 4096);                          // the memory unit: its first ask given
+        op1f_lost_told(5, "sampler", OP1F_LOST_MEMORY, OP1F_LOST_KIND_MEMORY, 0xffu);   // its second refused
+        op1f_lost_told(5, "sampler", OP1F_LOST_FORM, OP1F_LOST_KIND_MEMORY, 0xffu);     // its third not in order
+        op1f_lost_told(5, "sampler", OP1F_LOST_ITS_MEMORY, 1, 0xffu);   // a stage of it, left aside for it
+        op1f_lost_add(2, "dub", OP1F_LOST_SLOW);                        // the header's call: this file's kind, none, no rack
+        op1f_lost_add(3, "zz heavy", OP1F_LOST_BUDGET, 1);              // an effect run in the rack of slot 1
+        op1f_lost_back(2, OP1F_LOST_BUDGET);
+        op1f_lost_told(2, "dub", 0, 3, 0xffu);
+        CHECK(hands == 6);
+        CHECK(handed[0].slot == 2 && handed[0].why == OP1F_LOST_BUDGET && handed[0].kind == 3 && handed[0].ask == 0 && handed[0].host == 0xffu);
+        CHECK(handed[1].slot == 5 && handed[1].why == OP1F_LOST_MEMORY && handed[1].kind == 6 && handed[1].ask == 1);
+        CHECK(handed[2].why == OP1F_LOST_FORM && handed[2].ask == 2);
+        CHECK(handed[3].why == OP1F_LOST_ITS_MEMORY && handed[3].kind == 1 && handed[3].ask == 0);
+        CHECK(handed[4].slot == 2 && handed[4].why == OP1F_LOST_SLOW && handed[4].kind == 0 && handed[4].host == 0xffu);
+        CHECK(handed[5].slot == 3 && handed[5].why == OP1F_LOST_BUDGET && handed[5].host == 1u);   // base 77: the rack's pack
+        frame();
+        SAID(0, "DUB IS OFF: TOO SLOW");                 // the box as before: the budget's part back
+        SAID(1, "SAMPLER IS OFF: NO MEMORY LEFT");
+    }
+    passed("base 77: each one handed on to the events, the kind of the unit that told, the memory unit's ask counted");
+    {
+        CHECK(op1f_lost_kind("module/build_r5_stages.cpp") == 1);
+        CHECK(op1f_lost_kind("module/build_r6d_effects.cpp") == 2);
+        CHECK(op1f_lost_kind("module/build_r6d_engines.cpp") == 3);
+        CHECK(op1f_lost_kind("module/build_b63_drum_voices.cpp") == 4);
+        CHECK(op1f_lost_kind("module/build_r11_lfos.cpp") == 5);
+        CHECK(op1f_lost_kind("module/build_r5_memory.cpp") == (u32)OP1F_LOST_KIND_MEMORY);
+        CHECK(op1f_lost_kind("module/build_b70_lost.cpp") == 0 && op1f_lost_kind("") == 0);
+        static_assert(op1f_lost_kind("C:\\t\\module\\build_r5_memory.cpp") == 6u, "a constant, from any path");
+    }
+    passed("base 77: the kind of each unit by its source name");
+
+    // Base 85: PERFS's question, whether a pack has a part switched off that can come back: for the guard's reason and
+    // the two one-call reasons, not for an ask left aside at the start; no longer once each such part is back, though
+    // a reason of the start still stands; none for a slot past the cards.
+    {
+        fresh_start();
+        CHECK(op1f_lost_can_back(2) == 0);
+        op1f_lost_add(2, "dub", OP1F_LOST_TOO_MANY);
+        op1f_lost_add(2, "dub", OP1F_LOST_MEMORY);
+        op1f_lost_add(2, "dub", OP1F_LOST_FORM);
+        op1f_lost_add(2, "dub", OP1F_LOST_ITS_MEMORY);
+        CHECK(op1f_lost_can_back(2) == 0 && op1f_lost_first(2) == OP1F_LOST_TOO_MANY);   // off, but nothing to bring back
+        static const u32 back[3] = { OP1F_LOST_BUDGET, OP1F_LOST_SLOW, OP1F_LOST_SLOW_PICK };
+        for (u32 i = 0; i < 3u; ++i) {
+            op1f_lost_add(3, "zap", back[i]);
+            CHECK(op1f_lost_can_back(3) == 1 && op1f_lost_can_back(2) == 0);
+            op1f_lost_back(3, back[i]);
+            CHECK(op1f_lost_can_back(3) == 0);
+        }
+        op1f_lost_add(2, "dub", OP1F_LOST_SLOW);                        // a stage too slow, beside its asks left aside
+        op1f_lost_add(2, "dub", OP1F_LOST_BUDGET);                      // an effect, by the guard
+        op1f_lost_add(2, "dub", OP1F_LOST_BUDGET);                      // an engine, by the guard
+        CHECK(op1f_lost_can_back(2) == 1);
+        op1f_lost_back(2, OP1F_LOST_SLOW);
+        op1f_lost_back(2, OP1F_LOST_BUDGET);
+        CHECK(op1f_lost_can_back(2) == 1);                              // one part still off for the budget
+        op1f_lost_back(2, OP1F_LOST_BUDGET);
+        CHECK(op1f_lost_can_back(2) == 0 && op1f_lost_first(2) == OP1F_LOST_TOO_MANY);   // the start's reasons stand
+        CHECK(op1f_lost_can_back(OP1F_SLOTS_MOST) == 0 && op1f_lost_can_back(0xffffffffu) == 0);
+        fresh_start();
+        op1f_lost_add(4, "slow", OP1F_LOST_SLOW);
+        frame();
+        CHECK(says == 1);
+        SAID(0, "SLOW IS OFF: TOO SLOW");                               // no UNTIL RESTART: it can come back
+    }
+    passed("base 85: whether a pack has a part that can come back, and TOO SLOW without UNTIL RESTART");
 
     printf(failures ? "%d failure(s)\n" : "lost place host test: ok, %d cases\n", failures ? failures : cases);
     return failures ? 1 : 0;

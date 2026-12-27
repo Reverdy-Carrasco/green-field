@@ -1,0 +1,26 @@
+{
+  "id": "veffglide",
+  "author": "galfaroth",
+  "status": "listed",
+  "categories": [
+    "synths",
+    "tools"
+  ],
+  "description": "Fingered glide for the synth: notes slide only when they overlap. A GLIDE row on the play mode page (T2 with shift).",
+  "repository": "https://github.com/galfaroth/open-field-veff",
+  "follow": "main",
+  "path": "veffglide.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/veffglide.png"
+  },
+  "changes": {
+    "path": "changes/veffglide.json"
+  },
+  "manual": {
+    "path": "veffglide/MANUAL.md"
+  }
+}

@@ -106,6 +106,24 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 74 | [A sound copied onto the unit's disk keeps its values](level-7.md#when-your-pack-or-the-base-is-away): a synth sound or drum kit copied onto the unit over the disk mode or MTP keeps, as the unit takes it in, the base's members (`op1f_engine`, `op1f_effect`, `op1f_lfo`, `op1f_more`) and every value a pack keeps with it, a pack that is away included; before, the unit's check of the file left them out. Requires nothing of a pack | none |
 | 75 | [What each pack costs, on a page](#base-75-what-each-pack-costs-on-a-page): an eighth entry PERFS in the settings' left list (shift + COM, T1) and a page of the base's that lists every pack costliest first, with the sound and screen time and the memory the base measures it taking while the unit runs, never what a pack declares; a pack that is off leads the list in red with its reason. Requires nothing of a pack | none |
 | 76 | [Nothing switched off for what a pack declares](#base-76-nothing-switched-off-for-what-a-pack-declares): every pack starts, whatever the packs declare; a stage, effect, engine, drum engine or LFO wave is switched off only when the unit's whole sound runs out of time while it plays (eight blocks within 512 over 90 % of a block), and then the part that grew the most, named in the red box. The rules of twice the declared cost and of 174,000 declared cycles for all stages go. Requires nothing of a pack | none |
+| 77 | [The sound's block split, and what is free](#base-77-the-sounds-block-split-and-what-is-free): the base splits the sound's block into the unit's own parts (its engine, its effect, the master effect, the tape, each extra sound, the rest) and each pack's part by name and place, now and at the heaviest moment; `op1f_sound_free()` tells a pack how much of a block is free under the guard's line at that moment replayed with what runs now, the figure PERFS shows as FREE | `op1f_sound_free_1` |
+| 78 | [A drum engine's own rides](drum-engine.md#a-drum-engines-own-rides-base-78): `op1f_riding` answers for a drum engine ask (a bit a drum sound that rides the pack's own engine), and `op1f_drum_engine_pick` puts a drum sound that plays the drum sampler and rides no engine on the pack's own engine; nothing of any other engine is told | `op1f_drum_rides_1` (imported weak) |
+| 79 | [The tapes on the unit, and sub folders](#base-79-the-tapes-on-the-unit-and-sub-folders): `op1f_tape_place` tells a pack which places of the unit's tape list hold a tape, which one is loaded, and the pack's own kept value in each; the file calls take `<sub>/<file>`, and `op1f_folders`, `op1f_list_in` and `op1f_remove_folder` list and remove a pack's sub folders; `op1f_sound_set_save` does its work over frames | `op1f_tapes_1` and `op1f_sub_folders_1` (imported weak) |
+| 80 | [A key's press handed on later](#base-80-a-keys-press-handed-on-later): a pack that took a key's press in its input function hands it to the unit later with `op1f_key_pass`, as if it had not taken it, and the key's up then goes where the press went; so a key can do one thing held with another key and the unit's own thing pressed alone | `op1f_key_pass_1` (imported weak) |
+| 81 | [More places of a pack's own](#base-81-more-places-of-a-packs-own): a host runs pack effects at up to 32 places of its own (`which` 0 to 31) instead of 8; places 8 to 31 go to the first four packs that ask, and a fifth gets `OP1F_TOO_LARGE` there while its places 0 to 7 work | `op1f_rack_places` (imported weak) |
+| 82 | [A label in the unit's lists](level-8.md#a-label-in-the-lists-base-82): a sequencer, an effect (a layer too), a synth engine, an LFO layer or a drum engine may carry a `label`, the text its row shows in the unit's list in place of its name, which stays what identifies it everywhere else; the base leaves aside, with a line, a label another row of the list shows or is named so, and an older base shows the name | none |
+| 82 | [What each pack costs, for packs](#base-75-what-each-pack-costs-on-a-page): `op1f_usage_of` and `op1f_usage_all` exported, with a sequencer's `seq_ticks` | `op1f_usage_1` |
+| 82 | [On-demand working memory](level-6.md#on-demand-working-memory) requested and released from a pack's frame function | `op1f_memory_dynamic_1` |
+| 84 | [Hosting other packs' sequencers](level-5.md#hosting-other-packs-sequencers): `op1f_seq_other` gives a sequencer the other packs' sequencers one by one; `op1f_guest_tick`, `op1f_guest_key` and `op1f_guest_run` call one of them inside its own, the notes going to its sink | `op1f_seqhost_1` (imported weak) |
+| 84 | [Tapes asked for by a pack](#base-84-tapes-asked-for-by-a-pack): `op1f_tape_ask` loads, makes, deletes or names one of the unit's tapes for a pack; `op1f_tape_hide` leaves places out of the unit's tape list; `op1f_tape_aside` tells whether a pack said the loaded tape stands beside another; `op1f_tape_list` the list's highlighted row; `op1f_input_events` counts the key downs and turns, whoever took them; `op1f_tape_undo_room` lends the memory in which the undo steps of a tape are kept over such a load | `op1f_tape_asks_1` (imported weak) |
+| 84 | [A full disk and the tapes](#base-84-a-full-disk-and-the-tapes): a tape's map is replaced only by one that was written whole; `op1f_tape_unsaved` says the same of a pack's own file beside it | none: the name is imported weak |
+| 85 | [Input engines](level-9.md#an-input-engine-base-85): a synth engine whose ask says `"input": true` rides the unit's amp engine and plays the live input once a block, whatever the keys do, through the sound's effect, its LFO and the slot; its sounds are amp sounds and its page stands in on the amp page | `op1f_input_engines_1` |
+| 86 | A tape with a long name opens on the computer: in the disk mode the folder of a tape whose name is longer than 12 letters, or holds capitals, is that tape's own. Before, the unit made a new, empty tape under the first 12 letters in lower case, and the folder showed that one (with no place free there was no folder). A copy of such a folder made under an older base holds the empty tape's tracks: make the copy again, and do not copy the old one back. No name given on the computer takes a name another tape has, since a delete there would reach the wrong tape. A new name is shortened to 12 letters as before; when another tape has that one the whole new name is used, and when a tape has that too, or it is over 36 letters, the tape keeps the name it has. A folder made there never opens a tape that is there already: it gets the shortened name, the whole one, or a number behind it. To put a saved tape back, copy its files into that tape's folder, or delete that tape first: a new folder needs a free place among the eight tapes. The computer shows the name it was given until the disk mode is opened again | none |
+| 86 | [A sequencer for one instrument](level-5.md#which-instrument-it-is-for): `"for"` in a sequencer's ask says `"synth"`, `"drum"` or `"both"`, and it is in the lists of those only. The unit's list of sequencers opens on the one in use where its row shows a label, too | none: an older base shows a drum sequencer in both lists |
+| 86 | Room for the unit's background saves: once a start, in a quiet moment within its first seconds, the base gives the unit's list of what can be saved a longer block, so that the first use of the finger or the pattern sequencer while a long sound is being saved no longer stops the unit. After atticusmas's pack regguard, which a unit with this base does not need. Requires nothing of a pack | none |
+| 87 | [The tape's controls](#base-87-the-tapes-controls-for-a-pack): `op1f_tape_control` sends the tape to a place, sets the loop's ends and its switch, ends the recording that runs while the tape plays on (now, or when the tape comes to a place), and stops the tape | `op1f_tape_control_1` (imported weak) |
+| 88 | [The room of the sound in play](#base-88-the-room-of-the-sound-in-play): `op1f_sound_free` and PERFS's YOUR SOUND view (PEAK and FREE) speak of the sound in play alone, each sound with its own heaviest moment, so that a heavy sound played earlier holds nothing back on a light one; `op1f_sound_effect_new` tells the base that what a pack runs inside its own effect on a sound, the unit's effects or other packs', changed | `op1f_sound_effect_new_1` (imported weak) |
+| 89 | [An engine's own sounds with an effect](level-9.md#a-sound-with-an-effect-an-lfo-layer-or-more-values-base-89): a preset an engine bundles may name a pack's effect and an LFO layer and hold more values (`op1f_effect`, `op1f_lfo`, `op1f_more`), as a sound the owner saves does. An older base writes none of that engine's presets and runs the rest of the pack | none |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -429,14 +447,34 @@ if (!under && &op1f_under_1 != 0 && &op1f_under_join != 0) under = op1f_under_jo
 if (!under) my_look(now);            // an older base, or a full list: paint here, over the unit's notices
 ```
 
+### Base 77: the sound's block split, and what is free
+
+From base 77 the base splits each sound block into the parts the owner reads on PERFS: the unit's own (the live sound's engine, its effect and LFO (`SOUND FX`, where `FX AND LFO`), the master effect (`MASTER FX`), the tape, each extra sound of base 59, and THE REST, the block less every other part) and each pack's part, named by its pack and by where it runs (`ENGINE`, `EFFECT`, `STAGE`, `LFO`, `MASTER`, `EXTRA n`). A pack's part is taken off the unit's part it runs inside (a pack's engine off the engine, fx train's train off the effect, a pack's master effect off the master effect), so that the parts add up to the block. Each part has its average over the last four seconds (NOW) and its share of the heaviest moment (PEAK).
+
+- **The heaviest moment** is the guard's own measure: in each window of 512 blocks (about three quarters of a second) the eighth heaviest block, and of those windows the heaviest since the start or since PERFS asked for new peaks, from base 88 [for each sound apart](#base-88-the-room-of-the-sound-in-play). A single block that is heavy by itself (a sound built in one block) makes no moment; eight such blocks in a window are what the guard switches a part off for.
+- **`unsigned op1f_sound_free()`**: per mille of a block the unit has free under the guard's line (900) at its heaviest moment replayed with what runs now: over the parts that run now (the unit's own always; an extra sound or a pack's engine, which may rest between notes, while it ran in the last four seconds; a pack's effects, stages or waves at one place, together, while they ran in them and still run, so that an effect passed over, such as a wagon walked past, counts no more once it stopped, unless another effect of the same pack still runs on that sound), each counts the larger of its share in the moment and its second heaviest block in the last four seconds, so that a part added after the moment counts once it ran two blocks, a part gone drops out, and one stray heavy block (a sound built when you switch sounds) holds no room back; at least 0, and 900 before the first four seconds. Example: a moment of engine 500, effect 20 and the rest 80 is 600; a pack effect coupled since raises the effect's second heaviest block to 100, so the replay is 680 and 220 is free. A pack that adds sound work (a wagon of fx train) asks it before it adds, so that it refuses only what the unit cannot take. From the display thread; the figure changes once a period (four seconds), from base 88 also when another sound comes into play, other effects run or a heavier moment comes. Declare it weak with its mark, `op1f_sound_free_1`, so that a pack still runs on an older base:
+
+```c
+extern "C" unsigned op1f_sound_free() __attribute__((weak));
+extern "C" const unsigned op1f_sound_free_1 __attribute__((weak));
+unsigned room = (&op1f_sound_free_1 != 0) ? op1f_sound_free() : 900;   // an older base: no figure
+```
+
+- **What happened.** Each ask left out and each part switched off since the start, at the start too, is kept for PERFS's WHAT HAPPENED, the newest four (a part that comes back takes none away): its pack, the kind of part (stage, effect, engine, drum engine, LFO wave, memory ask), where it ran (`SYNTH 2`, `DRUM`, `MASTER`, when known), the second it happened, and by the red box's reason:
+  - `SOUND BUDGET FULL`: the mean whole block of the blocks that ran over, the part's level before them and in them, and their split, per mille, the largest first: the unit's own parts (`SYNTH` or `DRUM`, `SOUND FX`, `MASTER FX`, `TAPE`, `THE REST`) and the packs that held the most, the part's own pack among them.
+  - `TOO SLOW` (up to base 84 also `TOO SLOW, UNTIL RESTART`): the whole of the block of that one call, the part's level before, and the call.
+  - `NO MEMORY LEFT`: the bytes the ask asked for, the bytes free then, and the packs that held the most, in KB; a stage left aside for its memory, the same figures.
+  - `TOO MANY SOUND PACKS`, `ITS FILE IS NOT IN ORDER`: the pack and the reason.
+- **The log.** Once a period when the parts change, through the quiet gate: `usage: stack synth N: <now>/<peak>; <part> [<where>] <now>/<peak>; ...`, per mille, the largest peak first.
+
 ### Base 76: nothing switched off for what a pack declares
 
 Until base 75 the base judged a pack by the cycles it declares: at the start it let sound stages in only while their declarations together stayed within 174,000 cycles a block, so a pack that claimed much and used little could keep a later pack's stage out (the red box said `SOUND BUDGET FULL`); and while the unit played it switched off any stage, effect, engine or LFO wave whose calls went past twice what it declared. Base 76 drops both. Every pack starts, and a part is switched off only when the unit's sound really runs out of time while it plays:
 
 - **The guard.** The base takes each audio block's whole time, the unit's own sound and every pack's parts together, as the PERFS page shows it. When eight blocks within 512 (about three quarters of a second) take more than 90 % of a block's time, the sound is about to crackle, and one part goes: the part whose measured cost grew the most against the blocks before, or, when none grew (the unit's own sounds took the time), the heaviest; a part that did not run in the last of those blocks (already off, or silent) is not chosen. A sound still over loses its next part at the next eight blocks. When the unit's own sound alone runs past the line, so that switching every pack part off would not bring it back, no part goes, and the log says so.
-- **The parts.** A sound stage, an effect at one place (or inside a pack's rack), a synth engine, a drum engine, an LFO layer's wave. Each stays off as it did before: a stage, an engine and a drum engine until the next start, an effect until an effect is picked at its place again, a wave until its row is picked again.
+- **The parts.** A sound stage, an effect at one place (or inside a pack's rack), a synth engine, a drum engine, an LFO layer's wave. Up to base 84 each stayed off: a stage, an engine and a drum engine until the next start, an effect until an effect is picked at its place again, a wave until its row is picked again. From base 85 each can come back without a restart ([base 85](#base-85-a-part-switched-off-comes-back)).
 - **What stays.** One call over the hard limit still switches a part off at once (290,000 cycles for a stage, an effect or a wave, 120,000 for one render of an engine): a part stuck in one call. A declared cost outside its range still makes the ask not in order, and the seventeenth stage is still left aside. Memory is held and refused as before.
-- **On the screen.** The red box names the pack of a part switched off, any of the five kinds: `SOUND BUDGET FULL` for the guard's; for one call over the limit `TOO SLOW, UNTIL RESTART` (a stage or an engine) or `TOO SLOW` (an effect or a wave, back at the next pick); and under them `MOST HELD BY` the one or two packs that took the most of the blocks that ran over, each at least 2 % of a block. A pack leaves the box when each of its parts the box counted is back. A pack whose effect or wave is picked again leaves the box, and PERFS shows it running again.
+- **On the screen.** The red box names the pack of a part switched off, any of the five kinds: `SOUND BUDGET FULL` for the guard's; for one call over the limit `TOO SLOW` (up to base 84 a stage or an engine said `TOO SLOW, UNTIL RESTART`); and under them `MOST HELD BY` the one or two packs that took the most of the blocks that ran over, each at least 2 % of a block. A pack leaves the box when each of its parts the box counted is back. A pack whose part comes back leaves the box, and PERFS shows it running again.
 - **The log.** `guard: the sound ran past 90% of its block eight times in a window (the most <n> cycles of 580498): a part of '<pack>' switched off, <n> cycles a block in those blocks, <n> before`, then the part's own line from its unit.
 - **What a pack declares** is kept as information: the registration lines say it, and packs and tools may read it (fx train counts a wagon at its declaration until it has measured it). Requires nothing of a pack.
 
@@ -444,11 +482,327 @@ Until base 75 the base judged a pack by the cycles it declares: at the start it 
 
 When the base switches a pack's part off or leaves it aside ([the red box of base 70](level-6.md#the-lines-the-base-writes)), the next question is which pack costs the most. From base 75 the settings answer it: an eighth entry, PERFS, under PACKS in the left list (shift + COM, then T1). Its right pane sums up the unit (SOUND, PEAK, FREE, how many packs are off, or NOT MEASURED until the first four seconds have passed); a click of the ochre knob there opens a page of the base's own.
 
-- **What is measured.** The base times every part of a pack it calls and counts it to that pack, measured while the unit runs, never what the pack declares. SOUND is the processor's time a pack's parts take on the sound's thread: its sound stages, its effects (in the unit's lists or run inside another pack, then counted to the effect's own pack, not to its host), its synth and drum engines (an extra sound's render included), its LFO waves and the calls the base makes to it (a call that another pack's call or the sound's work interrupts gives that time back). SCREEN is the time its frame, late and under functions take on the display thread. MEMORY is the pack's own loaded size and the working memory it holds now: its asks at the start and the blocks of its effects and engines.
+- **What is measured.** The base times every part of a pack it calls and counts it to that pack, measured while the unit runs, never what the pack declares. SOUND is the processor's time a pack's parts take on the sound's thread: its sound stages, its effects (in the unit's lists or run inside another pack, then counted to the effect's own pack, not to its host), its synth and drum engines (an extra sound's render included), its LFO waves and the calls the base makes to it (a call that another pack's call or the sound's work interrupts gives that time back). SCREEN is the time its frame, late and under functions take on the display thread. MEMORY is the pack's own loaded size and the working memory it holds now: its asks at the start, live [on-demand blocks](level-6.md#on-demand-working-memory) and the blocks of its effects and engines.
 - **Now and peak.** NOW is the average of the last four seconds, as a share of the whole processor (SOUND) or of the display thread (SCREEN). PEAK is the heaviest single sound block, as a share of one block's time, or the heaviest single frame, as a share of a frame's time, since the start or since the red knob's click asked for new peaks: a pack that took longer than a block in one call shows above 100%, which is what makes the sound crackle and gets a stage switched off. The start's first 24 seconds, where packs read their files and draw their first screens, give no SCREEN peak.
-- **The page.** On top, the unit's whole sound load (the unit's own share in grey, the packs' in blue, a red mark at the peak) and the memory held and free. Then one row a pack, costliest first: a blue bar and figure for SOUND, an ochre one for SCREEN (filled to NOW, a paler part and a mark to PEAK), and its memory. A pack whose ask lost its place leads the list in red with base 70's reason; the packs that cost the least fold into one row, N MORE, which a blue click unfolds: its NOW figures are added up (ALL TOGETHER), its PEAK figures are the highest among them (THEIR HIGHEST: peaks of different moments do not add up), its memory is added up. A blue turn chooses a row (four clicks a row, as the unit's lists), a blue click opens that pack's own page (its figures, the last sixteen periods as bars, its memory split into itself and its working room); an ochre turn sorts by SOUND, SCREEN or MEMORY and an ochre click goes back from a pack's page; a grey turn shows NOW or PEAK; a red click starts the peaks anew. T1 goes back, from a pack's page to the list and from the list to the settings. A screen key (synth, drum, tape, mixer, tempo, the sequencer or COM, with or without shift) closes the page and opens that screen, as it would from the settings: shift goes on to the unit while the page stays, so shift + tape opens the tape list. With a pack off, the page opens on PEAK.
+- **The page.** On top, the unit's whole sound load (the unit's own share in grey, the packs' in blue, a red mark at the peak) and the memory held and free. Then one row a pack, costliest first: a blue bar and figure for SOUND, an ochre one for SCREEN (filled to NOW, a paler part and a mark to PEAK), and its memory. A pack whose ask lost its place leads the list in red with base 70's reason; the packs that cost the least fold into one row, N MORE, which a blue click unfolds: its NOW figures are added up (ALL TOGETHER), its PEAK figures are the highest among them (THEIR HIGHEST: peaks of different moments do not add up), its memory is added up. A blue turn chooses a row (four clicks a row, as the unit's lists), a blue click opens that pack's own page (its figures, the last sixteen periods as bars, its memory split into itself and its working room); an ochre turn sorts by SOUND, SCREEN or MEMORY and an ochre click goes back from a pack's page; a grey turn shows NOW or PEAK; a red click starts the peaks anew (from base 85, on a line of a pack with a part switched off, it brings the parts back first: [base 85](#base-85-a-part-switched-off-comes-back)). T1 goes back, from a pack's page to the list and from the list to the settings. A screen key (synth, drum, tape, mixer, tempo, the sequencer or COM, with or without shift) closes the page and opens that screen, as it would from the settings: shift goes on to the unit while the page stays, so shift + tape opens the tape list. With a pack off, the page opens on PEAK.
 - **What it cannot see.** Code a pack runs from places it changes in the firmware's own code, outside any call of the base's, is counted to no pack: its time lies in the unit's own share of the total. Packs without a card are not listed: the loader hands the base the cards only.
+- **For packs (mark `op1f_usage_1`).** `const Op1fUsage* op1f_usage_of(unsigned slot)` (the record of the card in slot `slot` of the base's list of cards, 0 past the last one) and `const Op1fUsageAll* op1f_usage_all()` are exported from base 82 (module/build_b75_usage.h has the records); they were not before, so a pack's weak import of them was 0 on every earlier base. Test the mark, not the function, so that a pack still runs on a base without them:
+
+```c
+extern "C" const Op1fUsage* op1f_usage_of(unsigned slot) OP1F_NAMED("op1f_usage_of") __attribute__((weak));
+extern "C" const unsigned op1f_usage_1 OP1F_NAMED("op1f_usage_1") __attribute__((weak));
+const Op1fUsage* u = (&op1f_usage_1 != 0) ? op1f_usage_of(slot) : 0;
+```
+
 - **The log.** Every four seconds, when the costliest packs or the packs that are off change (no line while only the figures move): `usage: unit <now>/<peak> packs <now> held <bytes> free <bytes> off <n> of <count>; '<pack>' sound <now>/<peak> screen <now>/<peak> memory <bytes>; ...`, per mille, the three costliest; and once for each pack found off: `usage: '<pack>' is off: <reason> (<n>)`.
+
+### Base 79: the tapes on the unit, and sub folders
+
+A pack that keeps values with the tape ([level 7](level-7.md#reading-and-setting)) can learn which places of the unit's tape list hold a tape, which one is loaded, and its own value in each, so that it can let go of what it keeps for a tape that is gone. Any pack may also keep files in sub folders of its own folders. No new level and no new kind of ask: this part only adds names behind the earlier bases'.
+
+- **A tape's place.** `op1f_tape_place(card, place, key, out, text, room)` answers for one place of the unit's tape list, `place` 0 for the first, as the unit's index of its tapes (`user/tape_index.json`) holds it. When `out` is not 0 it fills an `Op1fTapePlace` record (28 bytes): `places` (the index's places, 8), `there` (1 when the place holds a tape), `loaded` (1 when it is the tape loaded now) and `label` (the tape's label as the index has it, cut to fifteen characters with its end; empty when the place holds no tape).
+- **A value of the tape.** With `key` 0 no value is read and the call answers 0. Otherwise `key` is a key of one of the card's own asks of values kept ([level 7](level-7.md)) whose `files` hold `OP1F_KEEP_TAPE`: a pack reads its own values only. `text` (`room` bytes) gets the value's JSON text, in the form `op1f_value_get` gives. For the tape loaded, it is the value the base holds now (what `op1f_value_get` answers, whatever the tape's file still says). For another place that holds a tape, it is the member `key` at the top of that tape's file, as the unit last wrote it. For a place that holds no tape, nothing. A tape deleted on the unit leaves its file behind with the members it held: those are never read. A tape made anew holds none; a copy holds its original's, as its file does.
+- **The answers.** The text's bytes, 0 for no such value, or less than 0:
+
+| Answer | Cause |
+| --- | --- |
+| `OP1F_NOT_NOW` | Not from the card's frame function; the disk mode is open; no tape is open (while the unit makes a copy); a tape load not yet told to the packs (`changed` tells it at the next frame), one that came during the call, or one whose values the base has not taken yet (asked for the loaded tape's value). Ask again at a later frame |
+| `OP1F_BAD_VALUE` | `place` is past the index's last (`out->places` is set) |
+| `OP1F_BAD_NAME` | `key` is not one of the card's own kept with the tape |
+| `OP1F_TOO_LARGE` | `room` is too small for the text (nothing written) |
+| `OP1F_FAILED` | The index, or the tape's file, is not there or not as the unit writes it (a line says so, once) |
+
+- **The cost.** A call reads the index and at most one tape's file, whole, on the display thread: a pack asks for one place a frame, not for every place in one frame. From the card's frame function only.
+- **Sub folders.** The `name` of `op1f_path`, `op1f_read`, `op1f_write` and `op1f_remove` (and of `op1f_read_part`, which takes the names `op1f_read` takes) may be `<sub>/<file>`: one sub folder of one to sixteen of `a-z 0-9 _ -` (the sound calls' rule, [base 58](level-7.md#sound-sets-and-moved-recordings-base-58)), then the file's name as before. `op1f_write` makes the sub folder when it is missing. Such a path has at most 80 characters. Before base 79 such a name answers `OP1F_BAD_NAME`; a plain name is taken as before.
+- **Listing and removing.** `op1f_folders(card, folder, names, room)` hands the sub folders of one of the pack's folders whose names are a sub folder's, as `op1f_list` hands names: each name and a zero behind it, as many as fit whole in `room`. It answers how many it wrote, or less than 0 as `op1f_list`. `op1f_list_in(card, folder, sub, names, room)` hands the files of one sub folder the same way, and answers how many it wrote, or less than 0 as `op1f_list`, `OP1F_NO_FILE` (no such sub folder) or `OP1F_BAD_NAME` (`sub` is not a sub folder's name). `op1f_remove_folder(card, folder, sub)` takes the sub folder off the disk when it holds nothing. It answers 0 when it is gone; more than 0, the number of entries it still holds (nothing is removed); or less than 0: `OP1F_NO_FILE` (no such sub folder), `OP1F_NOT_NOW` (not from the pack's frame function, or the disk mode is open), `OP1F_NO_FOLDER`, `OP1F_BAD_NAME`, or `OP1F_FAILED` (the folder is still there afterwards; a line says so).
+- **Where from.** The three calls for sub folders are made from the pack's own frame function only. The disk mode does not show a pack's sub folders or their files, as it never showed a folder inside a pack's folder.
+- **A set save over frames.** `op1f_sound_set_save` ([level 7](level-7.md#sound-sets-and-moved-recordings-base-58)) is called once a frame until it answers 1, and from base 79 does its work in steps over frames, so that a drum set's save no longer holds one frame for about a tenth of a second. The file is the same.
+
+A pack that also runs on an older base takes these names as optional (weak) ones on its own declarations, and uses them only while the mark's address is not 0 (an older base answers `OP1F_BAD_NAME` to a name with a sub folder):
+
+```cpp
+extern "C" const unsigned op1f_tapes_1 OP1F_NAMED("op1f_tapes_1") __attribute__((weak));
+extern "C" int op1f_tape_place(const Op1fCard*, unsigned, const char*, Op1fTapePlace*, char*, unsigned) OP1F_NAMED("op1f_tape_place") __attribute__((weak));
+extern "C" const unsigned op1f_sub_folders_1 OP1F_NAMED("op1f_sub_folders_1") __attribute__((weak));
+extern "C" int op1f_remove_folder(const Op1fCard*, unsigned, const char*) OP1F_NAMED("op1f_remove_folder") __attribute__((weak));
+
+// in the frame function: one place a frame
+if (&op1f_tapes_1 != 0 && &op1f_tape_place != 0) {
+    Op1fTapePlace here;
+    char text[64];
+    int got = op1f_tape_place(&my_card, place, "mine", &here, text, sizeof text);
+    if (got >= 0 && here.there) { /* the value of the tape in this place: text, got bytes */ }
+}
+```
+
+`op1f_folders` and `op1f_list_in` are declared the same way.
+
+### Base 80: a key's press handed on later
+
+A pack that took a key's press in its input function (answered not 0) may hand that press to the unit later, as if it had not taken it. A key that does one thing when held with another key and the unit's own thing when pressed alone takes the press, and hands it on when the key is let go with no other key pressed meanwhile. "No other key" means no other key the pack was offered: a key the base's top page takes, or `T1` going back to the list of packs in the settings, never reaches a pack's input function, so the pack cannot see it. No new level and no new kind of ask: this part only adds names behind the earlier bases'.
+
+- **The call.** `op1f_key_pass(card, event)`: `event` names the press, a key's `OP1F_DOWN` or `OP1F_DOWN_SHIFT`; the pack's own copy of the event it took serves (the base reads its `what` and `key`). The base keeps its own copy of the firmware's record of that press, and at the call does with it what an answer of `0` at the press would have done, as things stand at the call, except that the other packs are not offered it again. In order: the base's own top page (PERFS) takes it if it is up and takes that key; then `T1` while a pack's settings show under PACKS goes back to the list of packs; then the LFO page's red tap; then, while a hosted effect page is up, a knob's click (54 to 57) or press (61 to 64) is dropped; and if none of these takes it, the unit's own key-down handling gets it, plain or shifted as the press came. The call answers `0` in every one of these cases.
+- **What the unit sees.** When the unit gets the press, it arrives later than the key went down, at the call, with the press's own time in its record. The unit's handling runs inside the call, on the caller's thread: what it starts (a sequencer, a page, a sound) may call the pack's other functions before `op1f_key_pass` returns. PERFS counts the time of the call's hand-on to no pack.
+- **The up.** An up goes where its down went: once the press was handed on, the key's up goes where the press went (the unit, the top page or the LFO page; the hosted page drops it, as it drops a knob's up), after the pack that took the press is told it as before (its answer to the up does not matter). A pack never hands on an up. Should a new press of the same key come before that up, the base sends the owed up first.
+- **Where from.** From the card's own input function only: in the call that tells it that key's up, on whichever thread it came; or in any call whose event came on the key thread (`thread` is `OP1F_KEY_THREAD`), for a key outside 13 to 53. A press is handed on at most once, and not after its up has gone by.
+- **The answers.** `0` when the press was handed on (to the unit or one of the base's takers above), or less than 0, nothing handed:
+
+| Answer | Cause |
+| --- | --- |
+| `OP1F_NOT_NOW` | Not from the card's own input function, or from a call that may not hand that key on (above) |
+| `OP1F_BAD_NAME` | The card is not in use; `event` is `0`, a turn or an up; the key is past 64 |
+| `OP1F_EMPTY` | No press of that key is kept for this card: it did not take the press (another pack or the unit did, or it answered `OP1F_SEEN`), it handed it on already, or the up has gone by |
+
+A pack that also runs on an older base takes these names as optional (weak) ones on its own declarations, and uses them only while the mark's address is not 0; on an older base it lets the press go at the down (`0` or `OP1F_SEEN`), as before:
+
+```cpp
+extern "C" const unsigned op1f_key_pass_1 OP1F_NAMED("op1f_key_pass_1") __attribute__((weak));
+extern "C" int op1f_key_pass(const Op1fCard*, const Op1fInput*) OP1F_NAMED("op1f_key_pass") __attribute__((weak));
+
+static Op1fInput press;                   // the press taken, the pack's own copy
+static volatile unsigned other;           // another key went down while it was held
+
+extern "C" int my_input(const Op1fInput* e) OP1F_NAMED("my_input");
+extern "C" int my_input(const Op1fInput* e) {
+    int can = &op1f_key_pass_1 != 0 && &op1f_key_pass != 0;
+    if (e->key == MY_KEY && e->what == OP1F_DOWN) {
+        if (!can) return 0;               // an older base: the unit has the key at once
+        press = *e;
+        other = 0;
+        return 1;
+    }
+    if (e->key == MY_KEY && e->what == OP1F_UP) {
+        if (!other) op1f_key_pass(&my_card, &press);   // pressed alone: the unit's own, now
+        return 0;
+    }
+    if (e->what != OP1F_TURN && e->what != OP1F_UP) other = 1;   // keys the top page or T1 takes never come here
+    return 0;
+}
+```
+
+### Base 81: more places of a pack's own
+
+A host pack may run effects at up to `op1f_rack_places` (32) places of its own, `which` 0 to 31, in `op1f_rack_ready`, `op1f_rack_run`, `op1f_rack_place`, `op1f_rack_kept`, `op1f_rack_page` and `op1f_rack_page_show`, instead of `OP1F_RACK_PLACES` (8, still the number an older base holds). No new level and no new kind of ask: this part only adds a name behind the earlier bases'.
+
+- **Who gets them.** Places 0 to 7 are every pack's, as before. Places 8 to 31 go to the first four packs that ask for one: a pack's first `op1f_rack_ready` or `op1f_rack_place` past 7 gives it its own table of them, kept until the unit starts again. A fifth pack's `op1f_rack_ready` or `op1f_rack_place` past 7 answers `OP1F_TOO_LARGE`, with one line in the log the first time; its places 0 to 7 still work.
+- **Before the table.** A place past 7 of a pack that holds no table holds nothing: `op1f_rack_run`, `op1f_rack_kept`, `op1f_rack_page` and `op1f_rack_page_show` answer `OP1F_NOT_HERE` there, the buffers untouched. A host may still call `op1f_rack_place` before `op1f_rack_ready`: past 7, that call takes the table.
+- **Past the count.** A `which` of 32 or more answers `OP1F_BAD_NAME`, as 8 or more does on an older base.
+- **The place an effect is told.** An effect that does not declare wagons is told `OP1F_PLACE_HOSTED + which`: 40 to 63 at places 8 to 31. An effect that declares them keeps its own place, `OP1F_PLACE_HOSTED + n` (32 to 95).
+- **The shared limit.** All packs together run at most 64 pack effects at once, as before: past that `op1f_rack_ready` answers `OP1F_FAILED`, with the line `the base keeps 64 runs inside packs`. For most effects the unit's processor runs out long before; the base then switches the heaviest off (base 76), and `op1f_rack_run` answers `OP1F_NOT_HERE` for it.
+
+A pack that also runs on an older base takes the name as an optional (weak) one, and holds to 8 places while its address is 0:
+
+```cpp
+extern "C" const unsigned op1f_rack_places OP1F_NAMED("op1f_rack_places") __attribute__((weak));
+
+static unsigned places_of_mine() {
+    return &op1f_rack_places != 0 ? op1f_rack_places : OP1F_RACK_PLACES;
+}
+```
+
+### Base 84: tapes asked for by a pack
+
+A pack may ask the base to load one of the unit's tapes, to make an empty one, to delete one or to name one, as the unit's own tape list does. It may also leave places out of that list, say that the loaded tape stands beside another one, and learn whether any key or knob came between two moments. No new level and no new kind of ask: this part only adds names behind the earlier bases'. A place is 0 to 7, as `op1f_tape_place` ([base 79](#base-79-the-tapes-on-the-unit-and-sub-folders)) counts them.
+
+- **The ask.** From its frame function, a pack calls `op1f_tape_ask(card, ask)` with an `Op1fTapeAsk` (32 bytes): `bytes` (the record's size), `what`, `place`, `flags` and `label` (1 to 15 printable ASCII signs and an end). The base keeps a copy. It answers `0` when taken; `OP1F_TAPE_ASK_REFUSED` when the record is no good, the tape records or winds, the disk mode is open, no tape is loaded, or a load or a delete names the loaded tape; `OP1F_TAPE_ASK_BUSY` while an ask, a capture ([base 71](#base-71-the-tapes-place-and-a-capture)) or a write ([base 72](#base-72-a-write-into-a-tape-track)) waits or runs: one at a time on the unit, and theirs answer their own busy while an ask does.
+
+| `what` | What it does |
+| --- | --- |
+| `OP1F_TAPE_LOAD` | Loads the tape at `place`. A tape that plays is stopped. The tape left keeps its position, its loop and its settings as they are at that moment; of one that played, the position where it was stopped. With the flag `OP1F_TAPE_FOLLOW`, the tape loaded takes the tempo, the metronome, the sync and the tape type of the tape left, and keeps them from then on as its own; everything else of it stays its own |
+| `OP1F_TAPE_NEW` | Makes an empty tape in the first free place, named `label`, of the type of the tape loaded now, and loads it. The tempo in use stays |
+| `OP1F_TAPE_DELETE` | Deletes the tape at `place` as the list deletes one. Never the loaded one |
+| `OP1F_TAPE_LABEL` | Names the tape at `place` `label`. The loaded one too |
+
+- **While it runs.** A load and a new tape hold the screen: the picture stands still and no frame function is called until the tape is loaded. The screen then is the one it was. Where the unit still has work of its own with the tape, as right after a recording, the base waits for it first, a second at most, with the screen running. A delete and a name do not hold the screen, and the tape plays on.
+- **The state.** `op1f_tape_ask_state(card, &place)`, from any thread. A load or a new tape is `DONE` only once every pack's `changed` has told it ([level 7](level-7.md)), `OP1F_KEPT_LOADED` or `OP1F_KEPT_MADE`. `place` gets the place the ask was about; for a new tape the place made.
+
+| State | Meaning |
+| --- | --- |
+| `OP1F_TAPE_ASK_NONE` | The card has no ask |
+| `OP1F_TAPE_ASK_WAITING` | Taken, waiting or running |
+| `OP1F_TAPE_ASK_DONE` | Done |
+| `OP1F_TAPE_ASK_UNIT_BUSY` | The unit had work of its own with the tape. Nothing changed but that a tape that played may stand: ask again |
+| `OP1F_TAPE_ASK_NO_ROOM` | A new tape, and every place holds one. Nothing changed |
+| `OP1F_TAPE_ASK_GONE` | The place holds no tape, or the disk mode opened meanwhile. Nothing changed |
+| `OP1F_TAPE_ASK_FAILED` | Begun, and the unit does not show it done: look with `op1f_tape_place` |
+| `OP1F_TAPE_ASK_DISK_FULL` | A load or a new tape, and under 2 MiB is free on the unit's disk, or that cannot be read. Nothing changed: on a full disk the tape left could be lost |
+
+- **Undo kept.** The unit forgets a tape's undo steps at every load. With the flag `OP1F_TAPE_KEEP_UNDO`, of a load or a new tape, the base keeps those of the tape left, and puts them back when a later ask with the flag loads that tape again: undo and redo are as they were left.
+  - **The room.** The pack lends the memory, once, from its frame function: `op1f_tape_undo_room(card, buffer, bytes)`, on 4 bytes. It answers `1` when held, `0` when refused (a line in the log says why; while an ask runs, say it again in a later frame). The memory is the base's until the pack gives it back with `0, 0`. 512 KiB hold the steps of two tapes at their longest. When it is full the oldest go first, never those of the tape being loaded. Without a room the switch is made and nothing is kept.
+  - **Only on the tape they are of.** The base compares the tape it finds with the one it left, and drops the steps where anything differs. It also drops every tape's steps when a tape is loaded any other way (the tape list, the disk mode, a copy, a delete, a new tape, a pack without the flag), and one tape's when a pack deletes it. Each comes with a line in the log, `tape undo:`.
+  - **A pack with more to keep.** A pack that keeps something of its own with each undo step joins a part, `op1f_tape_undo_part(card, part)`, an `Op1fTapeUndoPart`: `each` (its bytes for one undo record, a multiple of 4), `take` and `put` (copy them out and in, called on the key thread), and `flags`. A pack that keeps audio of the tape with the steps, as more tracks than the unit's four do, sets `OP1F_TAPE_UNDO_CHUNKS`. Its bytes are then half-words and nothing else, each the number of a chunk of the tape's storage that record holds, or `0xffff` for none. The base holds every chunk marked as held against the unit's own map and these tables. One that neither names, and that tape's steps are not kept, whoever has joined a part: no audio is lost that way. Four packs may have a part; a fifth is refused, with a line in the log.
+- **The end.** `op1f_tape_ask_end(card)`, from the frame function, puts the state back to `NONE` and withdraws an ask that still waits. One that runs goes to its end first. The base keeps the states of eight packs' asks, so a pack ends its ask once it has read the state.
+- **Places left out of the list.** `op1f_tape_hide(card, places)`, from the frame function: a bit a place, in place of what the card said before; `0` for none. It answers `1`, or `0` when refused. The word holds until the card's next one or the next start. The loaded tape's row always shows. The unit still counts a hidden place as taken. After a delete in the list, the unit loads a hidden tape only when no other is there. A list on the screen is made anew when the places left out change, and behind every ask that is done; the highlight stays on its tape, or on the same row where the tape is gone. `op1f_tape_hidden()` answers every card's places together.
+- **Beside another.** `op1f_tape_aside_say(card, 1)` says that the loaded tape stands beside another one, as a draft's does beside its master's, and `op1f_tape_aside_say(card, 0)` that it does not any more. The word is the card's own: `0` takes back what that card said, nothing of another's. A pack says it in its `changed` when a load is told, or in its frame function; each load of a tape ends every word before any `changed` is called. Another pack that shows or keeps something of the loaded tape asks `op1f_tape_aside()` in its frame function.
+- **The list on the screen.** `op1f_tape_list(&place)`, from the frame function, answers `1` while the unit's tape list shows its rows, `2` while a name is being typed there (the letters' keyboard covers the left half), `3` while the unit asks about a delete, and `0` when the list is not on the screen. `place` gets the highlighted row's: 0 to 7, 8 and more for a row another pack added, `0xffffffff` for none.
+- **The input's events.** `op1f_input_events()`, from any thread, is a count that goes up by one at every key down and every knob's turn the unit hands in, whoever takes it: an earlier pack, the base's own page, a page that holds the input, or the unit. It is raised before the first pack's input function is called for the event. Key ups, notes a pack or the base makes, and a press handed on later ([base 80](#base-80-a-keys-press-handed-on-later)) do not count. A pack that answered `OP1F_SEEN` to a key's down and waits for its up learns from it whether another key or knob came between, also one an earlier pack took.
+
+A pack that also runs on an older base takes these names as optional (weak) ones on its own declarations, and uses them only while the mark's address is not 0:
+
+```cpp
+extern "C" const unsigned op1f_tape_asks_1 OP1F_NAMED("op1f_tape_asks_1") __attribute__((weak));
+extern "C" int op1f_tape_ask(const Op1fCard*, const Op1fTapeAsk*) OP1F_NAMED("op1f_tape_ask") __attribute__((weak));
+
+// in the frame function: the tape in place 3, at the tempo of the one left
+if (&op1f_tape_asks_1 != 0) {
+    Op1fTapeAsk ask = { sizeof ask, OP1F_TAPE_LOAD, 2, OP1F_TAPE_FOLLOW, "" };
+    if (op1f_tape_ask(&my_card, &ask) == 0) { /* op1f_tape_ask_state in the frames that follow */ }
+}
+```
+
+The other names are declared the same way.
+
+### Base 84: a full disk and the tapes
+
+A tape's recordings are found through its map, a small file the unit writes anew after every change and at every unload. On a full disk the unit used to put a map cut short in the place of the good one, and the recordings of that tape were lost. With this base it does not. A pack that writes the map in place of the unit, as `8 tracks` does, has to do the same in its own code: `8 tracks` does from version 24 on, and with an older one neither the line on the map nor the one on the screen holds.
+
+- **The map.** The new map is read back and compared, byte for byte, before it takes the good one's place. When it is not whole, the good one stays, with a line in the log.
+- **A start on a full disk.** The unit could then begin with an empty layout for the loaded tape although its map was whole, and save that over the good one at the next recording. The base opens the map so that it is always read, also when the tape is copied.
+- **On the screen.** When something was recorded that the good map does not hold, a red notice at the top left says DISK FULL: TAPE NOT SAVED for five seconds. While that tape stays loaded, the base looks every ten seconds, and once 256 KiB are free the tape is saved, with a line in the log. So make room on the unit itself, for example by deleting a sound, before loading another tape or opening the disk mode: a tape unloaded before that is the one its last whole map describes, without what was recorded after the disk was full. Do not go on recording over the same places for long meanwhile: a recording replaced more than eight steps ago gives its room on the tape back, and a newer one may take it.
+- **A new tape and a copy.** With less than 2 MiB free, NEW and the copy in the unit's tape list are not begun, and the screen says DISK FULL.
+
+**For a pack with a file of its own beside the map.** Write the file beside the good one, close it, read it back and compare it, and only then rename it over the good one. On a full disk neither the answer of the close nor the file's length says that something was lost. After each try, on the thread that writes the file, call `op1f_tape_unsaved(card, place, unsaved)` (`module/build_r6e_card.h`): `1` when it could not be written whole, `0` when it was. The base then shows the same notice, and asks the unit to save the tape again once there is room. Take the name as an optional (weak) one: an older base does not have it.
+
+### Base 85: a part switched off comes back
+
+Up to base 84 a part the base switched off (for the sound budget, the guard of base 76, or for one call over the limit of one call) stayed off: a sound stage, a synth engine and a drum engine until the next start; an effect until an effect was picked again at its place; an LFO layer's wave until its row was picked again; an effect run inside a pack's rack until the host switched that place to another effect and back, or paused its asks for a few frames. From base 85 every one of them can come back without a restart.
+
+- **From PERFS** (shift + COM, T1, PERFS). When the chosen line belongs to a pack with a part switched off, the red hint at the bottom reads `PRESS: BACK ON` instead of `PRESS: NEW PEAKS`, and a red press brings back every part of that pack the base switched off, then starts the peaks anew. The line's pack is: on WHAT HAPPENED, the event's pack; on YOUR SOUND, the chosen row's pack; on the pack lists, the chosen pack's row; on one pack's page, that pack. On other lines red still starts new peaks. On WHAT HAPPENED an event whose pack has nothing off any more shows a grey `BACK ON` beside its time.
+- **An effect at a sound's place or the master's** (a level 8 effect or a layer). When the base switches it off it also puts that place's effect switch off, as the owner's own key does, so the effect shows off on its screen. Switching the effect on again with its key (T3 on its page) brings it back with its measures begun anew. A pick in the effect list at that place still brings it back too. For pack makers: a layer's underlying stock effect is switched off in that case (see [layers](layers.md)); a level 8 effect's sound saved while it is off keeps it off, as after the owner's own key.
+- **A host's rack** (level 8). Two calls, mark `op1f_rack_back_1`: `int op1f_rack_off(const Op1fCard* card, unsigned which)` answers 1 while the effect made ready at the host's place `which` is switched off by the base, 0 while it runs or when nothing is made ready there, and `OP1F_BAD_NAME` for a card or place the base does not know; it is an answer only and does not count as an ask. `int op1f_rack_again(const Op1fCard* card, unsigned which)`, from the frame function, gives that effect another go at once: 0 when done or when nothing was off, `OP1F_NOT_HERE` when nothing is made ready there, `OP1F_NOT_NOW` outside the frame function, `OP1F_BAD_NAME` for a card or place the base does not know. A host shows a switched-off effect as off in its own way (fx train uncouples the wagon, and coupling it again calls `op1f_rack_again`); when `op1f_rack_off` turns to 0 by itself, PERFS brought it back.
+- **Counting.** A pack's effect that a host runs from its sound stage (`op1f_rack_run` inside a stage's `process`) is counted once, to the effect's own pack, and taken off the stage's own cycles, so the guard switches off the effect that grew rather than the whole stage. Before, it was counted to both.
+- **The red box.** `TOO SLOW, UNTIL RESTART` is now `TOO SLOW` for every part.
+- **The log.** The off lines now say what brings the part back (the table in [level 6](level-6.md#the-lines-the-base-writes)), and each part that comes back writes one line, for example `effect: '<name>' at <place> is back: ...`, `stage: '<name>' of '<pack>' is back: ...`, `engine: '<name>' is back: ...`, `drum voices: '<name>' is back: ...`, `lfo: the wave of '<name>' is back: ...`.
+
+`module/build_r6e_card.h` declares them; a host that must also run on an older base declares them weak once more, with their mark:
+
+```c
+extern "C" const unsigned op1f_rack_back_1 OP1F_NAMED("op1f_rack_back_1") __attribute__((weak));
+extern "C" int op1f_rack_off(const Op1fCard* card, unsigned which) OP1F_NAMED("op1f_rack_off") __attribute__((weak));
+extern "C" int op1f_rack_again(const Op1fCard* card, unsigned which) OP1F_NAMED("op1f_rack_again") __attribute__((weak));
+// in the frame function, for the effect made ready at place `which`
+if (&op1f_rack_back_1 != 0) {
+    if (op1f_rack_off(&my_card, which) == 1) show_wagon_off(which);     // the base switched it off
+    else if (my_wagon_coupled_again(which)) op1f_rack_again(&my_card, which);   // 0 done or nothing was off
+}
+```
+
+### Base 87: the tape's controls for a pack
+
+A pack works the tape as your hands do: it sends the tape to a place, sets the loop's ends and switches the loop on or off, ends a recording while the tape plays on, and stops the tape. Up to base 86 a pack could read the tape's place ([base 71](#base-71-the-tapes-place-and-a-capture)) and write into a track ([base 72](#base-72-a-write-into-a-tape-track)), but the moves were the owner's alone. There is nothing to announce beforehand, and it works on whatever is going on: a recording the owner began too. The owner chose to install the pack, and the pack answers for what it does. No new level and no new kind of ask: this part only adds names behind the earlier bases'.
+
+- **The ask.** From its frame function, a pack calls `op1f_tape_control(card, control)` with an `Op1fTapeControl` (24 bytes): `bytes` (the record's size), `what`, `place`, `loop_in`, `loop_out` and `flags` (0). The base keeps a copy. It answers `0` when taken, and the thing is done within a few milliseconds (an end of a recording at a place: when the tape comes there). A number below 0 means nothing was done and nothing changed, and says why (the table of answers below).
+
+| `what` | What it does |
+| --- | --- |
+| `OP1F_TAPE_GO` (1) | The tape goes to frame `place` (0 to `OP1F_TAPE_FRAMES`), standing or playing. One that plays plays on from there |
+| `OP1F_TAPE_SET_LOOP` (2) | The loop's ends become `loop_in` and `loop_out`: it plays `loop_in` to `loop_out - 1`. At least `OP1F_TAPE_LOOP_LEAST` (128) frames, `loop_out` at most `OP1F_TAPE_FRAMES`. The switch stays as it was. Together with `OP1F_TAPE_LOOP_OFF` the ends may lie closer, or on one frame |
+| `OP1F_TAPE_LOOP_ON` (4), `OP1F_TAPE_LOOP_OFF` (8) | The loop's switch alone, as the loop key: switched off, the loop keeps its ends, and switched on it has them again |
+| `OP1F_TAPE_END_TAKE` (16) | The recording that runs ends and the tape plays on. `place`: `OP1F_TAPE_HERE` for now, or the frame it is to end at |
+| `OP1F_TAPE_STOP` (32) | The tape stops, as with the STOP key, and a recording ends with it |
+
+- **Together.** The loop's ends, one of its two switches and a `GO` may be one ask: `OP1F_TAPE_SET_LOOP | OP1F_TAPE_LOOP_ON | OP1F_TAPE_GO`. The loop comes first, the tape goes right behind it. `OP1F_TAPE_END_TAKE` and `OP1F_TAPE_STOP` stand alone.
+- **How a jump sounds.** It is a cut. On a tape that plays, the sound dips for about 4 ms when the unit still has the sound of the new place in memory, because it played there a moment ago. Otherwise the sound stops at once, which may click, and it is silent until the new place has been read: 35 to 80 ms where we measured it, on an emulated unit. To repeat a part in time use the loop: its return has no gap.
+- **The loop.** Neither its ends nor its switch moves the tape. A tape outside the ends stays or plays on where it is, and goes round once it comes into the loop. A jump out of a running loop is a jump out: the tape plays on from there. Ends changed while the tape plays inside the loop give no gap.
+- **The loop is the owner's.** Its ends and its switch are kept with the tape, over a restart too, and the unit's undo does not bring back the ones before. A pack that needs the loop for a while reads it first with `op1f_tape_now`, and sets it back when it is done. Many tapes hold a loop that was never set, switched off with both ends at 0: that one can be given back too.
+- **Ending a recording at a place.** The recording runs on until the tape comes to `place`, forward or backwards, over the loop's return too. The unit records in blocks of 64 frames, 1.5 ms. The recording mostly ends less than one block before the place, now and then between one and two blocks, and never past it (a faster tape has longer blocks: 128 frames at double speed). The state gives the exact frame. Ask a tenth of a second ahead or more: one asked for in the last few milliseconds before the place ends late, and in a running loop a place that has just gone by is the next pass's. What was recorded stands on the track as if the owner had ended it, and one press of the unit's undo takes the whole of it back. The tape's own sound goes on without a gap.
+- **The stop.** The tape runs out over about two seconds, as after the key; `OP1F_TAPE_MOVES` in `op1f_tape_now` says when it stands. On a tape that stands it answers `OP1F_TAPE_CONTROL_STANDS` and does nothing: the key's second press, back to the start, is never sent. An armed recording stays armed.
+- **The state.** `op1f_tape_control_state(card, &place)`, from any thread, answers one of the numbers below. Once it is done, `place` gets the frame the tape went to, the frame the recording ended at (the one after its last; for a tape that ran backwards, its first), or the frame the tape was stopped at. It is `0xffffffff` for the loop and until then. An end and a stop are `DONE` once what was recorded stands on the track (the base waits for that a second at most), so from then on the pack may read it, lift it or go elsewhere.
+
+| State or answer | Meaning |
+| --- | --- |
+| `OP1F_TAPE_CONTROL_NONE` (0) | The card asked for nothing, or ended it |
+| `OP1F_TAPE_CONTROL_WAITING` (1) | Taken |
+| `OP1F_TAPE_CONTROL_DONE` (2) | Done |
+| `OP1F_TAPE_CONTROL_REFUSED` (-1) | The ask is none the base can do: a wrong record, a place past the tape's end, a loop too short, a loop switched on that has no ends, not from the pack's own frame function, or eight other packs keep a state. The log says which. Asking again does not help |
+| `OP1F_TAPE_CONTROL_BUSY` (-2) | The pack's own ask before is just being carried out, another pack's jump or loop, capture or write is at work, a tape is being loaded, made, named or deleted, or the unit has an edit of its own to finish. Ask again in the next frame |
+| `OP1F_TAPE_CONTROL_WINDS` (-3) | The tape winds |
+| `OP1F_TAPE_CONTROL_RECORDS` (-4) | A jump or the loop, and the tape records |
+| `OP1F_TAPE_CONTROL_NOT_RECORDING` (-5) | An end, and no recording runs, or it was over before the place |
+| `OP1F_TAPE_CONTROL_STANDS` (-6) | A stop, and the tape stands |
+| `OP1F_TAPE_CONTROL_NEVER` (-7) | An end at a place the tape has passed, or its loop returns before. The recording runs on |
+| `OP1F_TAPE_CONTROL_LEFT` (-8) | No tape is loaded, another one was loaded meanwhile, or the disk mode is open |
+
+- **Several packs.** One jump or loop at a time on the unit: the second pack in the same moment gets `OP1F_TAPE_CONTROL_BUSY`. Ends of recordings do not stand in each other's way: every pack may have one, the first place the tape comes to ends the recording, and the others read `OP1F_TAPE_CONTROL_NOT_RECORDING`. A jump, a changed loop and a stop are refused while another pack's capture or any write runs, since they would break it. An end of a recording never is.
+- **Asked anew.** A pack's new ask takes the place of its own that still waits. So an end of a recording is moved by asking again with another place.
+- **The end.** `op1f_tape_control_end(card)`, from the frame function, puts the state back to `NONE` and withdraws an ask that still waits: the recording runs on. One that is just being carried out goes to its end first, and the state is `NONE` then. The base keeps the states of eight packs at most, so say it once the state is read.
+- **The log.** Every recording a pack ends and every stop writes a line with the pack's name and the frame: `tape control: '<pack>' ended the recording at 176385, asked for 176400`. A pack's first jump and first loop write one too, and a refusal writes one when it is not the pack's last again.
+
+A pack that also runs on an older base takes the names as optional (weak) ones on its own declarations, and uses them only while the mark's address is not 0. This one ends the recording that runs after four bars:
+
+```cpp
+extern "C" const char op1f_tape_control_1 OP1F_NAMED("op1f_tape_control_1") __attribute__((weak));
+extern "C" int op1f_tape_now(Op1fTapeNow* now) OP1F_NAMED("op1f_tape_now") __attribute__((weak));
+extern "C" int op1f_tape_control(const Op1fCard*, const Op1fTapeControl*) OP1F_NAMED("op1f_tape_control") __attribute__((weak));
+extern "C" int op1f_tape_control_state(const Op1fCard*, unsigned*) OP1F_NAMED("op1f_tape_control_state") __attribute__((weak));
+extern "C" void op1f_tape_control_end(const Op1fCard*) OP1F_NAMED("op1f_tape_control_end") __attribute__((weak));
+
+// in the frame function; bar: the frames of one bar at the tape's tempo; asked, was_recording: the pack's own, 0 at first
+if (&op1f_tape_control_1 != 0) {
+    Op1fTapeNow now = { sizeof now };
+    op1f_tape_now(&now);
+    unsigned records = now.flags & OP1F_TAPE_RECORDS;
+    if (records && !was_recording && !(now.flags & OP1F_TAPE_REVERSE)) {
+        unsigned start = 0;                                  // the bar line the recording began at, or the one before it
+        while (start + bar <= now.place) start += bar;
+        Op1fTapeControl c = { sizeof c, OP1F_TAPE_END_TAKE, start + 4 * bar };
+        asked = op1f_tape_control(&my_card, &c) == 0;
+    }
+    was_recording = records;
+    if (asked) {
+        unsigned ended_at;
+        int st = op1f_tape_control_state(&my_card, &ended_at);
+        if (st != OP1F_TAPE_CONTROL_WAITING) {               // done, or the owner was first: STOP before the four bars
+            op1f_tape_control_end(&my_card);
+            asked = 0;
+        }
+    }
+}
+```
+
+And this one plays eight seconds from a place round and round, then gives the loop back as it was:
+
+```cpp
+// begin: the loop as it is now kept, then ours and the tape sent to its start
+Op1fTapeNow now = { sizeof now };
+op1f_tape_now(&now);
+Op1fTapeControl mine = { sizeof mine, OP1F_TAPE_SET_LOOP | OP1F_TAPE_LOOP_ON | OP1F_TAPE_GO, from, from, from + 8 * 44100 };
+if (op1f_tape_control(&my_card, &mine) == 0) before = now;
+
+// done with it, in every later frame until `done`: the loop as it was; asked and done, both 0 at first. While something
+// is in the way (the tape records, another pack is at it), at the ask or at its turn: again in the next frame
+int st = op1f_tape_control_state(&my_card, 0);
+if (asked && st == OP1F_TAPE_CONTROL_DONE) {
+    op1f_tape_control_end(&my_card);
+    done = 1;
+} else if (st != OP1F_TAPE_CONTROL_WAITING) {
+    unsigned what = OP1F_TAPE_SET_LOOP;
+    what |= before.flags & OP1F_TAPE_LOOP ? OP1F_TAPE_LOOP_ON : OP1F_TAPE_LOOP_OFF;
+    Op1fTapeControl back = { sizeof back, what, 0, before.loop_in, before.loop_out };
+    int answer = op1f_tape_control(&my_card, &back);
+    asked = answer == 0;
+    if (answer == OP1F_TAPE_CONTROL_REFUSED) done = 1;       // the ends it had are none a running loop can have
+}
+```
+
+### Base 88: the room of the sound in play
+
+Up to base 87 the base kept one heaviest moment since the start, whichever sound had played in it. A heavy synth sound played once then held its room back on every other sound until PERFS's red knob asked for new peaks: a light drum could show almost nothing free, and fx train refused effects the unit had time for. From base 88:
+
+- **Each sound has its own heaviest moment**: the eight synth sounds and the eight drum sounds. `op1f_sound_free()` and PEAK and FREE in PERFS's YOUR SOUND view speak of the sound in play and follow about a tenth of a second after you switch to another one. A sound that has not played yet counts what is measured of it in that time. The PEAK of PERFS's lists of packs stays the heaviest block of any sound until the red knob.
+- **The tape and the master effect play beside any sound**, so they count at the heaviest they were, whichever sound was in play then.
+- **An engine or an effect no longer on a sound is not counted.** Another engine on a sound, the unit's or a pack's, forgets that sound's moment. Another effect, or an effect switched on or off, forgets the effects' share of it, and another master effect the master's; the new share is measured and in the figure about half a second after the change. The unit's LFO is in the share called `SOUND FX`: a change of the LFO alone is not seen, and its share stays until the effect changes or the red knob asks for new peaks.
+- **`void op1f_sound_effect_new(const Op1fCard* card, unsigned sound)`**, mark `op1f_sound_effect_new_1`: for a pack that runs other effects inside its own, the unit's or other packs', as fx train does in its wagons, where the base cannot see them change. `sound` is 0 to 7 for the synth's sounds, 8 to 15 for the drum's, 16 for the master. Call it from the frame function when such an effect was put on, taken off, switched or replaced; the change must be in the sound within 20 frames of the last call. For a sound that does not play it takes effect when that sound plays. Declare both names weak, so that the pack still runs on an older base:
+
+```c
+extern "C" void op1f_sound_effect_new(const Op1fCard* card, unsigned sound) __attribute__((weak));
+extern "C" const unsigned op1f_sound_effect_new_1 __attribute__((weak));
+if (&op1f_sound_effect_new_1 != 0) op1f_sound_effect_new(&my_card, 8 + drum_sound);   // the drum sound's effects changed
+```
+
+What packs run on the master, their stages before and after the master effect and their effects there (fx train's wagons on the master among them), is no longer in `MASTER FX` too, only in the pack's own row: up to base 87 it stood in both, so such a part took twice its time from FREE.
+
+The red knob on PERFS still clears every sound's figures. The guard, which switches a part off when the unit's sound really runs out of time, is unchanged.
 
 ### Base 40 and the next loader
 
@@ -670,7 +1024,7 @@ Return non-zero to consume the event (suppressing it from later packs and the st
 ### The threads
 
 - **Frame callbacks run on the display thread.** They may log and (at level 3+) perform file I/O.
-- **Input callbacks run on the key-handling thread, never the display thread.** For musical keyboard keys, the firmware may dispatch events directly on the thread that generated them, **which can be the audio thread**. Therefore, an input callback must follow audio-thread rules: no logging, no blocking, no firmware calls, and fast return. Record state or counters and let the frame callback act on them. The only helpers safe to call from `input` are `op1f_page_open`, `op1f_page_close`, and (from base 39, on the key thread) `op1f_sample_drop`, which enqueues a drop request asynchronously ([your engine's sample](sample.md)).
+- **Input callbacks run on the key-handling thread, never the display thread.** For musical keyboard keys, the firmware may dispatch events directly on the thread that generated them, **which can be the audio thread**. Therefore, an input callback must follow audio-thread rules: no logging, no blocking, no firmware calls, and fast return. Record state or counters and let the frame callback act on them. The only helpers safe to call from `input` are `op1f_page_open`, `op1f_page_close`, and (from base 39, on the key thread) `op1f_sample_drop`, which enqueues a drop request asynchronously ([your engine's sample](sample.md)), and (from base 80) `op1f_key_pass`, which hands a press the pack took to the unit ([base 80](#base-80-a-keys-press-handed-on-later)).
 - Share only atomic single words between `input` and `frame`, never multi-word structs, since either thread can preempt the other mid-update. See `examples/yoyo/yoyo.cpp` for this pattern.
 
 ## Level 3: folders, files and text
@@ -711,7 +1065,7 @@ This creates `user/pf/grooves/` (shown as `grooves`) and `user/pf/groove-setting
 
 **Conflict resolution.** Conflicts are resolved in pack filename order, then folder list order, **case-insensitively** (since the host filesystem is case-insensitive):
 
-- **Duplicate `name`** matching a stock folder (`synth`, `drum`, `tapes`, `mixdown`), the loader folder (`packs`), the base folder (`logs`), or an earlier shown folder: the folder is hidden from disk mode and the conflict is logged, but the pack still owns its directory on disk.
+- **Duplicate `name`** matching a stock folder (`synth`, `drum`, `tapes`, `mixdown`), the loader folder (`packs`), the base folders (`logs`, and `manuals`, for the descriptions and manuals the install page sends), or an earlier shown folder: the folder is hidden from disk mode and the conflict is logged, but the pack still owns its directory on disk.
 - **Duplicate `place`** matching an earlier folder: the folder is rejected and logged; file helpers return `OP1F_NO_FOLDER` for that index.
 
 Conflicts within a single pack are rejected at build time.
@@ -756,6 +1110,11 @@ Pack files are untyped byte arrays. Packs address them by `(folder_index, filena
 | `op1f_read_part(card, folder, name, offset, buffer, bytes)` | Base 68: reads up to `bytes` bytes from byte `offset` into `buffer`. Returns the bytes read (fewer at the file's end, `0` at or past it). A pack reads at most `OP1F_READ_PART_FRAME` (256 KiB) per frame across all its calls ([below](#files)) |
 | `op1f_write(card, folder, name, data, bytes)` | Writes `bytes` bytes to `name` (creating or replacing it). Returns `bytes` on success. Maximum size: 1 MiB |
 | `op1f_path(card, folder, name, out, room)` | Writes the null-terminated internal disk path (e.g. `user/pf/list/list.txt`, or the folder path if `name` is `0`) into `out` for logging or UI display |
+| `op1f_folders(card, folder, names, room)` | Base 79: writes the names of the sub folders of `folder` as `op1f_list` writes file names. Returns how many it wrote |
+| `op1f_list_in(card, folder, sub, names, room)` | Base 79: writes the file names of the sub folder `sub` as `op1f_list` does. Returns how many it wrote |
+| `op1f_remove_folder(card, folder, sub)` | Base 79: takes the sub folder `sub` off the disk when it holds nothing. Returns `0` when it is gone, or the number of entries it still holds (nothing removed) |
+
+**Sub folders (base 79).** The `name` of `op1f_path`, `op1f_read`, `op1f_read_part`, `op1f_write` and `op1f_remove` may be `<sub>/<file>`: one sub folder of one to sixteen of `a-z 0-9 _ -`, then the file's name as above, at most 80 characters in all. `op1f_write` makes the sub folder when it is missing. Before base 79 such a name answers `OP1F_BAD_NAME`. The three calls above are made from the pack's own frame function only ([base 79](#base-79-the-tapes-on-the-unit-and-sub-folders)).
 
 **Error return codes.** On failure, file helpers return a negative error code:
 
@@ -833,6 +1192,7 @@ Base log lines report pack loading, runtime behavior, and performance. Each line
 | | `aud` | Every 16 seconds: audio-thread CPU load, longest block duration, and blocks per second |
 | | `os heap:` | Every 16 seconds: free space at the top of the firmware heap and its low-water mark, then its real free memory (all free pieces together, how many, the largest) and how much of the base's reserve was given to it |
 | `op1f_heap` | `os heap topped up:` | When the firmware heap ran out of room and the base gave it a step of its 32 MiB reserve: the step, the request it was for, the total given, and the free memory after it. The screen shows LOW MEMORY at its top left for 5 seconds. When the reserve cannot hold a request, the unit stops with `op1_heap_malloc error` as it does without open-field |
+| `op1f_map` | `tape` | A tape's map that was not written whole, or is not what is in memory, with how much of it was read back, and that the good one is kept; a map that had to be opened again, once a start; the tape saved once the disk had room again; one unloaded before that; a new tape or a copy not begun on a nearly full disk |
 | | `frame cost:` | On screen changes and periodically: frame time broken down into firmware pre-draw work, firmware rendering, and open-field frame callbacks |
 
 Sample log output from a unit running the first three examples:
@@ -859,7 +1219,7 @@ A pack that overloads the audio thread shows up in `aud`, and slow UI code shows
 - **More than eight voices on a drum engine.** A drum engine that sounds (base 63) plays the drum's own eight voices; level 9 engines play the synth's six.
 - **More than four knobs on an effect, or eight on a synth engine.** Extra parameters must be persisted via level 7 and edited on a custom page.
 - **More from an extra sound.** No pitch bend, pitch offset or per-note level change for an extra, and no more than four extras at once ([base 59](#base-59-extra-sounds)).
-- **Subdirectories in USB disk mode.** A pack can create subdirectories on disk, but USB disk mode hides them and `op1f_list` skips them.
+- **Subdirectories in USB disk mode.** From [base 79](#base-79-the-tapes-on-the-unit-and-sub-folders) a pack keeps files in sub folders of its own folders (`<sub>/<file>`) and lists and removes them with `op1f_folders`, `op1f_list_in` and `op1f_remove_folder`; USB disk mode still hides them, as `op1f_list` skips them.
 - **File writes from an input callback.** Always rejected (`OP1F_NOT_NOW`); defer writes to the frame callback.
 - **Global settings inside the firmware's own settings file.** Starting in base 32, pack settings appear in the system settings menu and are persisted by the base in its own settings file ([level 6](level-6.md#settings-base-32)); anything else goes in a pack's level 3 folder.
 - **Direct firmware patching through the card.** Packs that must hook stock firmware code directly carry a patch table, as shown in `examples/trampolines/` ([a first pack](first-pack.md), "A pack that changes the firmware"). Two packs cannot patch the same address: the later pack by filename is skipped, and if `base.pack` is skipped, every pack depending on the base is skipped too ([level 6](level-6.md), "Two packs at one place of the firmware").

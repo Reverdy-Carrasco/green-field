@@ -2,18 +2,24 @@
   "id": "fret",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/fret/manual.md"
+  },
   "categories": [
     "synths"
   ],
-  "description": "Electric bass with four playing techniques, switchable pickups, damping and amplifier circuits.",
+  "description": "Electric bass with thumb-to-slap attack, selectable strings and pickups, smooth muting and a sweep from DI to fuzz.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/fret.pack",
-  "version": 12,
+  "version": 22,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/fret.png"
+  },
+  "changes": {
+    "path": "changes/fret.json"
   }
 }

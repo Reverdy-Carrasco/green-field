@@ -1,0 +1,27 @@
+{
+  "id": "gristle",
+  "author": "krikorparis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects",
+    "modulation"
+  ],
+  "description": "Gristleizer tremolo / filter pedal emulation: FET VCA or VCF with its odd LFO, tempo lock, phase reset on tape or notes.",
+  "repository": "https://github.com/krikorparis/op1f-packs",
+  "follow": "main",
+  "path": "gristle/gristle.pack",
+  "version": 8,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "gristle/thumb.png"
+  },
+  "changes": {
+    "path": "gristle/changes.json"
+  },
+  "manual": {
+    "path": "gristle/manual.md"
+  }
+}

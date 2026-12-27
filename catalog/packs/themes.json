@@ -10,11 +10,14 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/themes.pack",
   "follow": "main",
-  "version": 32,
+  "version": 41,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "packs/themes/picture.png"
+  },
+  "manual": {
+    "path": "packs/themes/README.md"
   }
 }

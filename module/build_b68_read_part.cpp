@@ -45,7 +45,7 @@ extern "C" int op1f_cards_slot(const Op1fCard* card) OP1F_NAMED("op1f_cards_slot
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
 
 static const char LOG_FILE[] = "../src/main/op1f_folders.cpp";
-enum { SLOTS = 128, PATH = 64, LINES_SAID = 16 };        // SLOTS: the cards unit's OP1F_SLOTS_MOST (module/build_r3_base.h)
+enum { SLOTS = 128, PATH = 96, LINES_SAID = 16 };        // SLOTS: the cards unit's OP1F_SLOTS_MOST (module/build_r3_base.h); PATH: base 79, a name with a sub folder (module/build_r2_folders.cpp)
 
 // The mark of a base that offers op1f_read_part (a constant 1).
 const unsigned op1f_read_part_1 = 1;

@@ -206,8 +206,10 @@ op1f_level_9. What a base of level 9 would leave aside is refused, in the words 
 engine list can show, a name of the unit's own engines (or sampler, or fazer) or of an earlier engine of the card, a cost
 out of range, an engine past the base's 128 (8 before base 46), and a table not in order (its memory, its alignment, its values, its sounds: a name, one
 named twice, a text of more than 2048 bytes); and a sound the base would not write (one JSON object of the unit's own
-synth sounds' members and op1f_engine, its type dsynth, its knobs eight whole numbers from 0 to 32767; op1f_engine, if it
+synth sounds' members, op1f_engine and since base 89 op1f_effect, op1f_lfo and op1f_more, its type dsynth, its knobs eight whole numbers from 0 to 32767; op1f_engine, if it
 is there, this engine's name), in the words of its line. No card keeps a member named op1f_engine, the base's own.
+Since base 85 an engine ask may say "input": true: an input engine (its head's flag 2), which rides amp, is rendered
+once a block on the live input, has sounds of type amp, and makes the card name the mark op1f_input_engines_1.
 `build3` holds every table, the list of sounds and each text as it holds the card; `check` prints each ask. Cards of
 levels 1 to 8 and every pack file built before are written as they were.
 
@@ -314,7 +316,8 @@ FOLDERS_MOST = 8
 FOLDER_FORM = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9 _.-]{0,13}[A-Za-z0-9_-])?")    # one to fifteen characters, as the base takes them
 FOLDER_NAMES_TAKEN = {"synth": "the firmware's", "drum": "the firmware's", "tapes": "the firmware's", "mixdown": "the firmware's",
                       "packs": "the loader's",    # fx and lfo were the base's until version 21; since then they are folders of packs, like any
-                      "logs": "the base's"}       # since version 34: the firmware's log files (module/build_r10_logs.cpp)
+                      "logs": "the base's",       # since version 34: the firmware's log files (module/build_r10_logs.cpp)
+                      "manuals": "the base's"}    # the descriptions and manuals the install page sends, under user/pf
 # since R1: a card of level 4 has the address of its list of asks and their count behind
 # level 3's two words; an ask is its kind, its bytes and the address of what it points at. Level 4 defines no kind.
 CARD_4 = struct.Struct("<4I16s4I2I2I")
@@ -410,6 +413,10 @@ ASK_KEYS_6[8] = ("kind", "name", "stereo", "cycles", "voice_bytes", "voice_align
 ASK_ADDRESSES_6[8] = (("shown", 24), ("render", 40), ("reset", 44), ("sounds", 280))
 KINDS_COUNTED[9] = "eight"
 ENGINE_STEREO = 1                                                # an engine's flag
+# since base 85 (module/build_r6e_card.h, "Base 85: input engines"): "input": true makes the engine an input engine, its
+# flag 2: it rides amp, its render is called once a block with the input block, its sounds are "type": "amp" sounds, and
+# the card names the mark op1f_input_engines_1 in a word behind the level's, so that a base before 85 leaves the pack out.
+ENGINE_INPUT, INPUT_MARK = 2, "op1f_input_engines_1"
 ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 128   # engines of packs in all: 8 before base 46
 ENGINE_SOUNDS_MOST, ENGINE_SOUND_MOST, ENGINE_SOUND_NAME = 32, 2048, 24
 ENGINE_ALIGN_LEAST = 4
@@ -498,14 +505,39 @@ MORE_MARK, MORE_MOST = "op1f_more_1", 64                         # the mark, OP1
 ENGINE_MORE_BYTES, EFFECT_MORE_BYTES, DRUM_VOICES_MORE_BYTES = 292, 196, 56
 MORE_AT = {8: 284, 7: 188, DRUM_PAGE: 48}                       # where the tail begins in each kind's table
 ASK_KEYS_6[7] = ASK_KEYS_6[7] + ("more",)
-ASK_KEYS_6[8] = ASK_KEYS_6[8] + ("more",)
+ASK_KEYS_6[8] = ASK_KEYS_6[8] + ("more", "input")
 ASK_KEYS_6[DRUM_PAGE] = ASK_KEYS_6[DRUM_PAGE] + ("more",)
+# since base 82 (module/build_r6e_card.h, "Base 82: a label in the unit's lists"): a sequencer, an effect (a layer too), an
+# engine, an LFO layer or a drum engine may carry a label ({..., "label": "v-eq"}): the text its row in the unit's list
+# shows in place of its name, which stays what identifies it. 1 to 15 characters of those its name takes. Its table is
+# then the kind's latest form (0 where it asks nothing: base 44's two words, a tail of no more values, a wave of 0, a
+# drum engine of a page's zeros), then the label in 16 bytes: LABELLED_BYTES. No mark: a base before 82 reads the form
+# it knows and shows the name. The tool refuses a label that one of the unit's own rows of that list shows (the names
+# the base refuses that kind), or that is the name or label of another ask of the card in the same list; the base holds
+# a label to every pack's names and labels too, and leaves aside, with a line, one that is taken (the row shows the name).
+LABEL_BYTES = 16
+LABEL_AT = {1: 48, 7: 196, 8: 292, LFO: 36, DRUM_PAGE: 56}       # OP1F_..._LABEL_AT: where the label stands in each kind's table
+LABELLED_BYTES = {kind: at + LABEL_BYTES for kind, at in LABEL_AT.items()}     # OP1F_..._LABEL_BYTES: 64, 212, 308, 52, 72
+LABEL_LISTS = {1: "the list of sequencers", 7: "the lists of effects", 8: "the engine list", LFO: "the lists of LFOs", DRUM_PAGE: "the drum's engine list"}
+ASK_KEYS[1] = ASK_KEYS[1] + ("label",)
+for _kind in (7, 8, LFO, DRUM_PAGE):
+    ASK_KEYS_6[_kind] = ASK_KEYS_6[_kind] + ("label",)
+# since base 86 (module/build_r6e_card.h, "Base 86: a sequencer for the drum only"): a sequencer may say which instrument it
+# is for ({..., "for": "synth", "drum" or "both"}, both when it is not said): it is in the lists of sequencers of those only.
+# "synth" is `synth_only` true, the flag every base knows, and "both" the table as it always was. "drum" is a word of
+# flags behind the label (zeros where it has none): 68 bytes, 1 at +64. Not a flag of the head: a base before 86 would
+# leave the sequencer aside for it; as it is, it never reads the word and shows the sequencer in both lists.
+SEQ_FOR = ("synth", "drum", "both")
+SEQ_MORE_AT, SEQ_MORE_BYTES = 64, 68            # OP1F_SEQUENCER_MORE_AT, _BYTES
+SEQ_DRUM_ONLY = 1                               # OP1F_SEQ_DRUM_ONLY, a flag of the word behind the label
+ASK_KEYS[1] = ASK_KEYS[1] + ("for",)
 STOCK_ENGINES = ("cluster", "digital", "drwave", "dr.wave", "fm", "phase", "pulse", "dna", "string", "dsynth", "voltage", "dimension", "amp",
                  "vocoder", "sampler", "fazer")                 # the names no engine of a pack's may take, as the base refuses them
 SOUND = struct.Struct("<24sII")                                  # a sound of an engine's list: its name, its text, its bytes
 SOUND_NAME_FORM = re.compile(r"[a-z0-9 _-]{1,23}")               # a sound's name, as the base takes it
 SOUND_MEMBERS = ("adsr", "fx_active", "fx_params", "fx_type", "knobs", "lfo_active", "lfo_params", "lfo_type", "mtime", "name", "octave",
-                 "original_folder", "synth_version", "type", "op1f_engine")   # what a sound of an engine's may hold, as the base holds it
+                 "original_folder", "synth_version", "type", "op1f_engine",       # what a sound of an engine's may hold, as the base holds it
+                 "op1f_effect", "op1f_lfo", "op1f_more")                    # since base 89: the base's own members
 SOUND_EFFECTS = ("delay", "grid", "punch", "phone", "spring", "mother", "nitro", "cwo", "terminal")
 SOUND_LFOS = ("tremolo", "value", "random", "element", "midi", "velocity", "crank")
 ENGINE_MEMBER = "op1f_engine"                                    # the base's second own member, which no pack keeps
@@ -1349,7 +1381,33 @@ def asks_of_card(asks, level=4):
         out.append(ask_of_card(number, ask, out))
     if sum(1 for ask in out if ask[0] == ASK_KINDS_5["notes"]) > NOTES_MOST:
         raise ValueError("The card asks to hear the notes more than %d times: the base takes %d such asks in all and leaves the next aside" % (NOTES_MOST, NOTES_MOST))
+    card_labels(asks, out)                                  # since base 82
     return out
+
+
+def card_labels(asks, out):
+    """Since base 82: each ask's label from the recipe put into what the card holds of it (its extra's "label"; a
+    sequencer's ask gains an extra), refused as the base would leave it aside: not 1 to 15 characters of those its
+    kind's name takes, the text of one of the unit's own rows of its list, or the name or label of another ask of the
+    card in the same list. A label the same as its own name is taken (it changes nothing)."""
+    stock = {1: STOCK_SEQUENCERS, 7: STOCK_EFFECTS, 8: STOCK_ENGINES, LFO: STOCK_LFOS, DRUM_PAGE: STOCK_DRUM_ENGINES}
+    for number, (raw, ask) in enumerate(zip(asks, out), 1):
+        if not isinstance(raw, dict) or "label" not in raw:
+            continue
+        kind, name, label = ask[0], ask[1], raw["label"]
+        said = "Ask %d of the card, %s %r" % (number, {1: "a sequencer", 7: "an effect", 8: "an engine", LFO: "an LFO layer", DRUM_PAGE: "the drum engine"}[kind], name)
+        form, chars = (KIND_NAME_FORM, "a-z, 0-9, '-' and '_'") if kind == 1 else (EFFECT_NAME_FORM, "a-z, 0-9, ' ', '-' and '_'")
+        if not isinstance(label, str) or not form.fullmatch(label):
+            raise ValueError("%s: its label %r is not one %s can show: one to fifteen characters of %s; the base leaves it aside and the row shows the name"
+                             % (said, label, LABEL_LISTS[kind], chars))
+        if label != name and label in stock[kind]:
+            raise ValueError("%s: its label %r is the text of one of the unit's own rows of %s (%s); the base leaves it aside and the row shows the name"
+                             % (said, label, LABEL_LISTS[kind], ", ".join(stock[kind])))
+        for other_number, other in enumerate(out, 1):
+            if other_number != number and other[0] == kind and label in (other[1], other[4].get("label") if len(other) > 4 else None):
+                raise ValueError("%s: its label %r is the name or label of ask %d of the card, which %s shows too; the base leaves it aside and the "
+                                 "row shows the name" % (said, label, other_number, LABEL_LISTS[kind]))
+        out[number - 1] = ask[:4] + (dict(ask[4] if len(ask) > 4 else {}, label=label),)
 
 
 def ask_of_card(number, ask, earlier):
@@ -1380,6 +1438,14 @@ def ask_of_card(number, ask, earlier):
             if not isinstance(ask.get(key, False), bool):
                 raise ValueError("Ask %d of the card, a sequencer %r: its %s is true or false, not %r" % (number, name, key, ask[key]))
             flags |= bit if ask.get(key, False) else 0
+        if "for" in ask:                                     # since base 86
+            if ask["for"] not in SEQ_FOR:
+                raise ValueError("Ask %d of the card, a sequencer %r: its `for` is \"synth\", \"drum\" or \"both\", the instruments whose list it is in, not %r"
+                                 % (number, name, ask["for"]))
+            if "synth_only" in ask and ask["synth_only"] != (ask["for"] == "synth"):
+                raise ValueError("Ask %d of the card, a sequencer %r: `for` says \"%s\" and `synth_only` says %s, which are not the same: keep `for` and "
+                                 "take `synth_only` out" % (number, name, ask["for"], "true" if ask["synth_only"] else "false"))
+            flags |= SEQ_SYNTH_ONLY if ask["for"] == "synth" else 0
     functions = {}
     for key in ASK_FUNCTIONS[what] + (("shown",) if what == 1 else ()):
         symbol = ask.get(key)
@@ -1390,6 +1456,8 @@ def ask_of_card(number, ask, earlier):
         raise ValueError("Ask %d of the card, a sequencer %r, has neither tick nor key: its table is not in order, and the base leaves it aside" % (number, name))
     if what == 2 and functions["note"] is None:
         raise ValueError("Ask %d of the card, the notes heard %r, has no note: its table is not in order, and the base leaves it aside" % (number, name))
+    if what == 1 and ask.get("for") == "drum":              # since base 86
+        return what, name, flags, functions, {"drum_only": True}
     return what, name, flags, functions
 
 
@@ -1471,6 +1539,11 @@ def asks_of_card_6(asks, level):
         if effect:
             raise ValueError("Ask %d of the card, an LFO layer %r: ask %d of the card registers an effect of that name; an LFO layer's name is no "
                              "pack's effect's (module/build_r6e_card.h), so give the two their own names" % (number, ask[1], effect[0]))
+    for number, ask in enumerate(out, 1):                   # since base 89: the effects and more values its engines' sounds name
+        if ask[0] == 8:
+            for sound_name, text in ask[4]["sounds"]:
+                sound_rides("Ask %d of the card, an engine %r" % (number, ask[1]), out, number, sound_name, text)
+    card_labels(asks, out)                                  # since base 82
     return out
 
 
@@ -1714,6 +1787,12 @@ def effect_of_card(number, ask, earlier):
         raise ValueError("%s: its wagons is true or false, not %r" % (said, ask["wagons"]))
     if flags & EFFECT_LAYER and ask.get("wagons"):
         raise ValueError("%s: a layer runs on no wagon: its wagons is false or left out" % said)
+    if not flags & EFFECT_LAYER and "wagons" not in ask:   # the tool's own rule: an effect says it, true or false
+        raise ValueError('%s, says neither "wagons": true nor "wagons": false. "wagons": true is for code written to take places 32 '
+                         "to 95 (OP1F_PLACE_HOSTED + n), where a host pack (a train's wagons, a mixer's lanes) runs it once for each "
+                         'wagon, and to keep its own settings per wagon: a new effect is written that way and says true. "wagons": '
+                         'false keeps an effect that runs without wagons today as it is (docs/level-8.md, "Your effect on a wagon")'
+                         % said)
     if flags & EFFECT_LAYER and ask.get("more", []) != []:  # since base 65: more values are an effect's beside its knob values
         raise ValueError("%s: it is a layer, and a layer has no values of its own: its more is left out or []" % said)
     if flags & EFFECT_LAYER:                                # since R11 (base 35): the rest of a layer's check
@@ -1755,7 +1834,7 @@ def effect_of_card(number, ask, earlier):
     extra = {"rides": rides, "cycles": cycles, "state_bytes": state, "state_align": align, "params": held}
     if ask.get("wagon"):                                    # a wagon's picture for a train that draws it, behind the 180 bytes
         extra["wagon"] = ask["wagon"]
-    if ask.get("wagons"):                                   # base 44: wagons declared, behind the picture's word (0 for none)
+    if ask["wagons"]:                                       # base 44: wagons declared, behind the picture's word (0 for none)
         extra["wagons"] = True
     if more:                                                # since base 65: the tail behind base 44's 188 bytes
         extra["more"] = more
@@ -1836,6 +1915,11 @@ def more_said(extra):
     """Since base 65: a table's more values as `check` and `card` print them, ", 2 more value(s): env 0..100 from 50; ..."."""
     more = extra.get("more") if extra else None
     return ", %d more value(s): %s" % (len(more), "; ".join("%s %d..%d from %d" % m for m in more)) if more else ""
+
+
+def has_input(asks):
+    """Since base 85: whether a card's asks hold an input engine, for which the card names op1f_input_engines_1."""
+    return any(ask is not None and ask[0] == 8 and ask[2] & ENGINE_INPUT for ask in asks)
 
 
 def has_more(asks):
@@ -2005,7 +2089,82 @@ def has_wave(asks):
     return any(ask is not None and ask[0] == LFO and "cycles" in ask[4] for ask in asks)
 
 
-def sound_fault(text, name):
+def object_of(value):
+    """Since base 89: a member's object as sound_fault reads it (a list of pairs) as a dict, or None: not an object, or a key twice."""
+    if not isinstance(value, list) or not value or not all(isinstance(pair, tuple) for pair in value):
+        return None
+    held = dict(value)
+    return held if len(held) == len(value) else None
+
+
+def ride_fits(value, with_on):
+    """Since base 89: whether a sound's op1f_effect ({"name", "on"}, "on" left out for a layer) or op1f_lfo ({"name"}) is one the
+    base takes (module/build_r6d_engines.cpp, scan_ride)."""
+    held = object_of(value)
+    return (held is not None and "name" in held and set(held) <= ({"name", "on"} if with_on else {"name"})
+            and isinstance(held["name"], str) and EFFECT_NAME_FORM.fullmatch(held["name"]) is not None
+            and ("on" not in held or isinstance(held["on"], bool) or whole(held["on"], 0, 1)))
+
+
+def more_parts(value):
+    """Since base 89: a sound's op1f_more as {"engine": part, "effect": part}, each {"name", "values"} and "lfo" in one at most, or
+    None when the base does not take it (module/build_r6d_engines.cpp, scan_more)."""
+    held = object_of(value)
+    if held is None or not set(held) <= {"engine", "effect"}:
+        return None
+    parts = {key: object_of(part) for key, part in held.items()}
+    for part in parts.values():
+        if (part is None or not {"name", "values"} <= set(part) <= {"name", "values", "lfo"}
+                or not isinstance(part["name"], str) or not EFFECT_NAME_FORM.fullmatch(part["name"])
+                or not isinstance(part["values"], list) or len(part["values"]) > MORE_MOST
+                or any(not whole(v, -0x7fffffff, 0x7fffffff) for v in part["values"])
+                or ("lfo" in part and not whole(part["lfo"], 0, MORE_MOST - 1))):
+            return None
+    return parts if sum("lfo" in part for part in parts.values()) <= 1 else None
+
+
+def sound_rides(said, asks, number, sound_name, text):
+    """Since base 89: what a base would write and the sound would still not play as meant. A sound that names a pack effect has the
+    unit's own effect switched off, as a sound saved on the unit has: without the pack it plays dry. And where the effect, the
+    engine or the LFO layer is one of the card's own, the member is held to its ask: the effect stands on the sound's
+    fx_type, the more values are ones its table has. A name that is no ask of the card is another pack's: not looked up."""
+    import json as _json
+    sound = _json.loads(text)
+    engine = asks[number - 1]
+    effects = {ask[1]: ask for ask in asks if ask[0] == 7}
+    where = "%s: its sound '%s'" % (said, sound_name)
+    ride = sound.get("op1f_effect")
+    if ride is not None:
+        own = effects.get(ride["name"])
+        layer = own is not None and own[4]["rides"] == ""
+        if own is not None and layer and "on" in ride:
+            raise ValueError("%s names the effect layer '%s' with an \"on\": a layer has no switch of its own" % (where, ride["name"]))
+        if own is not None and not layer and "on" not in ride:
+            raise ValueError("%s names the effect '%s' without \"on\": it would load switched off; say 1 or 0" % (where, ride["name"]))
+        if own is not None and not layer and sound.get("fx_type") != own[4]["rides"]:
+            raise ValueError("%s names the effect '%s', which stands on %s, over the fx_type %s: the base would let the effect go at the load"
+                             % (where, ride["name"], own[4]["rides"], sound.get("fx_type")))
+        if "on" in ride and sound.get("fx_active"):
+            raise ValueError("%s names the effect '%s' and has the unit's own effect on: a sound saved with a pack's effect has fx_active false"
+                             % (where, ride["name"]))
+    layer = sound.get("op1f_lfo")
+    if layer is not None and layer["name"] in effects:
+        raise ValueError("%s names '%s' as its LFO layer, which is an effect of the card" % (where, layer["name"]))
+    for key, part in sound.get("op1f_more", {}).items():
+        if key == "effect" and (ride is None or ride["name"] != part["name"]):
+            raise ValueError("%s has more values of the effect '%s', which is not the effect it names" % (where, part["name"]))
+        own = engine if key == "engine" else effects.get(part["name"])
+        if own is None:
+            continue
+        more = own[4].get("more", [])
+        if len(part["values"]) > len(more) or part.get("lfo", 0) >= max(len(more), 1) or ("lfo" in part and not more):
+            raise ValueError("%s has more values, or an \"lfo\", past the %d of '%s'" % (where, len(more), part["name"]))
+        for value, (name, low, high, _start) in zip(part["values"], more):
+            if not low <= value <= high:
+                raise ValueError("%s has '%s' of '%s' at %d, outside %d to %d" % (where, name, part["name"], value, low, high))
+
+
+def sound_fault(text, name, host="dsynth"):
     """Since R6: why a base of level 9 would not write a sound's text into the engine `name`'s folder, in the words of its
     line, or None (module/build_r6_engines.cpp, sound_check)."""
     import json as _json
@@ -2031,8 +2190,8 @@ def sound_fault(text, name):
             if not isinstance(value, list) or len(value) != 8 or any(not whole(v, -32768, 32767) for v in value):
                 return "one of its members does not hold what the unit's sounds hold there"
         elif key == "type":
-            if value != "dsynth":
-                return "its type is not dsynth"
+            if value != host:                               # since base 85: amp for an input engine
+                return "its type is not %s" % host
         elif key == ENGINE_MEMBER:
             if value != name:
                 return "it names another engine"
@@ -2042,6 +2201,15 @@ def sound_fault(text, name):
         elif key in ("name", "original_folder"):
             if not isinstance(value, str):
                 return "one of its members does not hold what the unit's sounds hold there"
+        elif key in ("op1f_effect", "op1f_lfo"):            # since base 89
+            if not ride_fits(value, key == "op1f_effect"):
+                return "one of its members does not hold what the unit's sounds hold there"
+        elif key == "op1f_more":
+            parts = more_parts(value)
+            if parts is None:
+                return "one of its members does not hold what the unit's sounds hold there"
+            if "engine" in parts and parts["engine"]["name"] != name:
+                return "it names another engine"
         elif key in ("fx_active", "lfo_active"):
             if not (isinstance(value, bool) or whole(value, 0, 1)):
                 return "one of its members does not hold what the unit's sounds hold there"
@@ -2054,7 +2222,7 @@ def sound_fault(text, name):
         elif not isinstance(value, (int, float)) or isinstance(value, bool):
             return "one of its members does not hold what the unit's sounds hold there"
     if "type" not in seen:
-        return "its type is not dsynth"
+        return "its type is not %s" % host
     if "knobs" not in seen:
         return "its knobs are not eight whole numbers inside dsynth's rows"
     return None
@@ -2073,6 +2241,9 @@ def engine_of_card(number, ask, earlier):
     if not isinstance(ask.get("stereo", False), bool):
         raise ValueError("%s: its stereo is true or false, not %r" % (said, ask["stereo"]))
     flags = ENGINE_STEREO if ask.get("stereo", False) else 0
+    if not isinstance(ask.get("input", False), bool):       # since base 85
+        raise ValueError("%s: its input is true or false, not %r" % (said, ask["input"]))
+    flags |= ENGINE_INPUT if ask.get("input", False) else 0
     for key in ("shown", "reset"):
         if not a_symbol(ask.get(key)):
             raise ValueError("%s: its %s is the symbol of a function of the pack, or null: %r" % (said, key, ask[key]))
@@ -2146,7 +2317,7 @@ def engine_of_card(number, ask, earlier):
     if not whole(cycles, 1, ENGINE_CYCLES_MOST):
         raise ValueError("%s: its cost is not between 1 and %d cycles a voice, %r; %s" % (said, ENGINE_CYCLES_MOST, cycles, aside))
     for sound_name, text in texts:
-        fault = sound_fault(text, name)
+        fault = sound_fault(text, name, "amp" if flags & ENGINE_INPUT else "dsynth")
         if fault:
             raise ValueError("%s writes no sounds: its sound '%s' is not one the base can write: %s" % (said, sound_name, fault))
     functions = {"render": ask["render"], "reset": ask.get("reset"), "shown": ask.get("shown")}
@@ -2164,13 +2335,25 @@ def card_asks(recipe):
 
 
 def ask_words(what, name, flags, functions, extra=None):
+    """Since base 82: an ask as `check` and `card` print it (ask_level_words), and its label: ", label 'v-eq'"; a
+    label read back that is not in order, ", its label not in order"."""
+    said = ask_level_words(what, name, flags, functions, extra)
+    if extra and extra.get("label"):
+        return said + ", label '%s'" % extra["label"]
+    return said + (", its label not in order" if extra and extra.get("label_fault") else "")
+
+
+def ask_level_words(what, name, flags, functions, extra=None):
     """Since R3: an ask as `check` and `card` print it: "sequencer 'echo', synth and drum, tick key run shown" or
     "notes 'ear'". Since R4: "stage 'dub' at the master after its effect, 30000 cycles a call, the memory of ask 2",
     "memory 'lines', 1048576 bytes on 4", "places 'own', 1 name(s): tape.svg", "keeps 'dub', 1 key(s): dub_time in tapes".
     Since R6h: places that give way, "places 'flow', 1 name(s), giving way: signalflow.svg".
     Since R5: "effect 'crush' on punch, 9000 cycles a call, mono, 2 value(s): bits 1..16 from 16; rate 1..64 from 8, reset"."""
     if what == 8:                                           # since R6
-        said = "engine '%s', %d cycles a voice" % (name, extra["cycles"])
+        if flags & ENGINE_INPUT:                            # since base 85
+            said = "engine '%s', an input engine on amp, %d cycles a block" % (name, extra["cycles"])
+        else:
+            said = "engine '%s', %d cycles a voice" % (name, extra["cycles"])
         said += ", stereo" if flags & ENGINE_STEREO else ""
         if extra["voice_bytes"]:
             said += ", %d bytes a voice on %d" % (extra["voice_bytes"], extra["voice_align"])
@@ -2179,7 +2362,7 @@ def ask_words(what, name, flags, functions, extra=None):
         return said + "".join(", " + key for key in ("reset", "shown") if functions.get(key)) + more_said(extra)
     if what == DRUM_PAGE:                                   # since base 43: "drum engine 'chop', rides the drum sampler, shown"
         said = "drum engine '%s', rides the drum sampler" % name
-        if extra:                                           # since base 63: "..., sounds, 9000 cycles a voice, stereo, reset"
+        if extra and "cycles" in extra:                     # since base 63: "..., sounds, 9000 cycles a voice, stereo, reset"
             said += ", sounds, %d cycles a voice" % extra["cycles"] + (", stereo" if flags & ENGINE_STEREO else "")
             said += ", %d bytes a voice on %d" % (extra["voice_bytes"], extra["voice_align"]) if extra["voice_bytes"] else ""
             said += ", reset" if functions.get("reset") else ""
@@ -2222,7 +2405,7 @@ def ask_words(what, name, flags, functions, extra=None):
         return said + (", changed" if functions.get("changed") else "")
     if what == 2:
         return "notes '%s'" % name
-    said = "sequencer '%s', %s" % (name, "synth only" if flags & SEQ_SYNTH_ONLY else "synth and drum")
+    said = "sequencer '%s', %s" % (name, "synth only" if flags & SEQ_SYNTH_ONLY else "drum only" if extra and extra.get("drum_only") else "synth and drum")
     if flags & SEQ_ALL_MIDI:
         said += ", every MIDI note"
     present = [key for key in ASK_FUNCTIONS[1] + ("shown",) if functions.get(key)]
@@ -2267,14 +2450,29 @@ def ask_table_source(label, number, ask):
     """Since R3: the assembly of one ask's table, constant data beside the card under <card>_ask_<n>."""
     if ask[0] > 2:                                          # since R4
         return ask_table_source_6(label, number, ask)
-    what, name, flags, functions = ask
-    words =["    .long %d" % ASK_TABLE_BYTES[what], padded_text(name, 16), "    .long %d" % flags,
+    what, name, flags, functions = ask[:4]
+    words =["    .long %d" % table_bytes_of(ask), padded_text(name, 16), "    .long %d" % flags,
              "    .long %s" % ((functions.get("shown") or "0") if what == 1 else "0")]
     words += ["    .long %s" % (functions[key] or "0") for key in ASK_FUNCTIONS[what]]
+    if len(ask) > 4 and ask[4].get("label"):                # since base 82: a sequencer's label behind its 48 bytes
+        words.append(padded_text(ask[4]["label"], LABEL_BYTES))
+    if len(ask) > 4 and ask[4].get("drum_only"):            # since base 86: the word behind the label, or behind a label's zeros
+        words += ([] if ask[4].get("label") else ["    .fill %d, 1, 0" % LABEL_BYTES]) + ["    .long %d" % SEQ_DRUM_ONLY]
     return DATA_OBJECT.format("%s_ask_%d" % (label, number), "\n".join(words) + "\n", "OBJECT")
 
 
 def ask_table_words(ask, address_of=None):
+    """Since base 82: a table's words behind its head (ask_level_words_6), and a label behind the kind's latest form: zeros
+    up to LABEL_AT, then its sixteen bytes."""
+    words = ask_level_words_6(ask, address_of)
+    label = ask[4].get("label") if len(ask) > 4 else None
+    if not label:
+        return words
+    gap = LABEL_AT[ask[0]] - KIND_HEAD.size - sum(len(w) if isinstance(w, bytes) else 4 for w in words)
+    return words + ([bytes(gap)] if gap else []) + [label.encode("ascii").ljust(LABEL_BYTES, b"\0")]
+
+
+def ask_level_words_6(ask, address_of=None):
     """Since R4: the words of a table of a stage, memory, places or keeps behind its head, as assembly (`address_of`
     None) or as numbers (`address_of(symbol)` answers a symbol's address): [(word, what it is)], where a key's name is
     bytes of 32 and the keys left out are zero bytes."""
@@ -2284,7 +2482,7 @@ def ask_table_words(ask, address_of=None):
             return "0" if address_of is None else 0
         return symbol if address_of is None else address_of(symbol)
     if what == DRUM_PAGE:                                   # since base 43: a table that is its head alone
-        if not extra:
+        if "cycles" not in extra:                           # (since base 82 a page's extra may hold its label alone)
             return []
         return ([extra["cycles"], extra["voice_bytes"], extra["voice_align"], address(functions["render"]), address(functions.get("reset"))]     # base 63
                 + more_words(extra, address))               # since base 65: the tail at +48
@@ -2385,6 +2583,10 @@ def ascii_lines(text):
 def table_bytes_of(ask):
     """Since R3, R4: a table's bytes at its kind's level. Since R8's design: an options ask that names `open`, 712. An
     effect that names a wagon's picture (hasis), 184."""
+    if ask[0] == 1 and len(ask) > 4 and ask[4].get("drum_only"):         # since base 86: a sequencer for the drum only
+        return SEQ_MORE_BYTES
+    if ask[0] in LABEL_AT and len(ask) > 4 and ask[4].get("label"):     # since base 82: the kind's latest form, then the label
+        return LABELLED_BYTES[ask[0]]
     if ask[0] == OPTIONS and ask[3].get("open"):
         return OPTIONS_OPEN_BYTES
     if ask[0] in MORE_AT and ask[4].get("more"):            # since base 65: the level's table and the tail
@@ -2395,7 +2597,7 @@ def table_bytes_of(ask):
         return EFFECT_WAGON_BYTES
     if has_wave([ask]):                                     # since Base 47: an LFO layer with a wave, 36
         return LFO_WAVE_BYTES
-    if ask[0] == DRUM_PAGE and ask[4]:                      # since base 63: a drum engine that sounds, 48
+    if ask[0] == DRUM_PAGE and "cycles" in ask[4]:          # since base 63: a drum engine that sounds, 48
         return DRUM_VOICES_BYTES
     return TABLE_BYTES_6[ask[0]] if ask[0] > 2 else ASK_TABLE_BYTES[ask[0]]
 
@@ -2547,6 +2749,12 @@ def render_card(recipe, recipe_name):
                                 % DRUM_VOICES_MARK, 1)
             engine_end = ".size %s_drum_engine, .-%s_drum_engine\n" % (label, label)
             text = text.replace(engine_end, engine_end + DATA_OBJECT.format(label + "_drum_voices", "    .long %s\n" % DRUM_VOICES_MARK, "OBJECT"), 1)
+        if has_input(asks):                                 # since base 85: a word behind the level's names op1f_input_engines_1
+            text = text.replace(" */\n.section", " * Base 85 (module/build_r6e_card.h, \"Base 85: input engines\"): the card asks for an input engine,\n"
+                                " * so a word behind the level's names the mark %s, and a base before 85 leaves the pack out. Nothing reads it.\n */\n.section"
+                                % INPUT_MARK, 1)
+            level_end = ".size %s_level, .-%s_level\n" % (label, label)
+            text = text.replace(level_end, level_end + DATA_OBJECT.format(label + "_input", "    .long %s\n" % INPUT_MARK, "OBJECT"), 1)
         if has_wave(asks):                                  # since Base 47: a word behind op1f_layer_1's names op1f_wave_1
             text = text.replace(" */\n.section", " * Base 47 (module/build_r6e_card.h, \"Base 47: an LFO layer's wave\"): an LFO layer carries a wave, so a\n"
                                 " * word behind op1f_layer_1's names the mark %s, and a base before 47 leaves the pack out. Nothing reads it.\n */\n.section"
@@ -2632,14 +2840,35 @@ def ask_tables(data):
             out.append((kind, size, what, None, "a kind the base does not know"))
             continue
         out.append(ask_table_5(fields, body, kind, size, what))
-    return out
+    return [read_label(fields, body, item) for item in out]  # since base 82
+
+
+def read_label(fields, body, item):
+    """Since base 82: an ask read back (as ask_tables answers it) with the label its table carries, as base 82 reads it:
+    a table of its kind's LABELLED_BYTES or more whose label's first byte is not 0 carries one; in its extra as "label",
+    or as "label_fault" when it is not in order (the base leaves the label aside and the row shows the name)."""
+    kind, size, what, ask, wrong = item
+    if ask is None or kind not in LABEL_AT or size < LABELLED_BYTES[kind]:
+        return item
+    first = linked_at(fields, 0)
+    at = what - first + LABEL_AT[kind]
+    raw = bytes(body[at:at + LABEL_BYTES]).ljust(LABEL_BYTES, b"\0")
+    if not raw[0]:
+        return item
+    text = raw.split(b"\0")[0]
+    form = KIND_NAME_FORM if kind == 1 else EFFECT_NAME_FORM
+    good = len(text) < LABEL_BYTES and not raw[len(text):].strip(b"\0") and all(c < 0x80 for c in text) and form.fullmatch(text.decode("ascii"))
+    extra = dict(ask[4] if len(ask) > 4 else {}, **({"label": text.decode("ascii")} if good else {"label_fault": "its label is not in order"}))
+    return (kind, size, what, ask[:4] + (extra,), wrong)
 
 
 def ask_table_5(fields, body, kind, size, what):
     """Since R3: one table of a sequencer or of the notes heard, as ask_tables answers it."""
     at = what - linked_at(fields, 0)
-    if size != ASK_TABLE_BYTES[kind] or not what or at < 0 or at + size > len(body):
-        return (kind, size, what, None, "its table is not of its kind's %d bytes in the pack" % ASK_TABLE_BYTES[kind])
+    # since base 82: a label behind; since base 86: a word of flags behind that
+    sizes = (ASK_TABLE_BYTES[kind], LABELLED_BYTES[kind], SEQ_MORE_BYTES) if kind in LABEL_AT else (ASK_TABLE_BYTES[kind],)
+    if size not in sizes or not what or at < 0 or at + size > len(body):
+        return (kind, size, what, None, "its table is not of its kind's %s bytes in the pack" % " or ".join("%d" % n for n in sizes))
     head_bytes, name, flags, shown = KIND_HEAD.unpack_from(body, at)
     words = struct.unpack_from("<%dI" % len(ASK_FUNCTIONS[kind]), body, at + KIND_HEAD.size)
     text = name.split(b"\0")[0].decode("latin-1")
@@ -2655,6 +2884,8 @@ def ask_table_5(fields, body, kind, size, what):
         wrong = "neither tick nor key"
     elif kind == 2 and (shown or not functions["note"]):
         wrong = "the notes heard with a shown or with no note"
+    if kind == 1 and size >= SEQ_MORE_BYTES and not flags & SEQ_SYNTH_ONLY and struct.unpack_from("<I", body, at + SEQ_MORE_AT)[0] & SEQ_DRUM_ONLY:
+        return (kind, size, what, (kind, text, flags, functions, {"drum_only": True}), wrong)     # since base 86, as the base reads it
     return (kind, size, what, (kind, text, flags, functions), wrong)
 
 
@@ -2819,7 +3050,7 @@ def ask_tables_6(data, level, layered=None, waved=None):
             out[number] = item[:4] + ("the packs ask for more LFO layers than the base takes",)
         elif any(o[0] == 7 and o[3] is not None and o[3][1] == item[3][1] for o in out):
             out[number] = item[:4] + ("its name is an effect's of its card",)
-    return out
+    return [read_label(fields, body, item) for item in out]  # since base 82
 
 
 def drum_page_table(fields, body, size, what, earlier):
@@ -3040,8 +3271,8 @@ def engine_table(fields, body, size, what, earlier):
         wrong = "its name is not one the engine list can show"
     elif head_bytes != size:
         wrong = order(head_bytes, size)
-    elif flags & ~ENGINE_STEREO:
-        wrong = order(flags, ENGINE_STEREO)
+    elif flags & ~(ENGINE_STEREO | ENGINE_INPUT):          # since base 85: an input engine's flag
+        wrong = order(flags, ENGINE_STEREO | ENGINE_INPUT)
     elif shown and (not inside(shown, 2) or shown & 1):
         wrong = order(shown - first, span)
     elif not inside(render, 2) or render & 1:
@@ -3148,6 +3379,8 @@ def card_faults(data):
             if (DRUM_VOICES_MARK, True) not in lists["imports"] and any(
                     t[0] == DRUM_PAGE and t[3] and t[3][2] & DRUM_ENGINE_VOICES for t in ask_tables_6(data, card["level"], True)):     # since base 63
                 faults.append("it asks for a drum engine that sounds and the pack does not need %s, so a base before 63 would not leave it out" % DRUM_VOICES_MARK)
+            if (INPUT_MARK, True) not in lists["imports"] and has_input([t[3] for t in tables if not t[4]]):     # since base 85
+                faults.append("it asks for an input engine and the pack does not need %s, so a base before 85 would not leave it out" % INPUT_MARK)
             if (MORE_MARK, True) not in lists["imports"] and has_more([t[3] for t in tables if not t[4]]):     # since base 65
                 faults.append("it has more values and the pack does not need %s, so a base before 65 would not leave it out" % MORE_MARK)
             # since Base 47: a table base 47 would take with a wave, in a pack that does not need op1f_wave_1; and
@@ -3251,11 +3484,11 @@ def linked_asks(asks, label, has, values, body, origin, code_end, places):
         if ask[0] > 2:                                      # since R4
             linked_ask_6(number, ask, label, has, values, body, origin, code_end, places, list_at)
             continue
-        what, name, flags, functions = ask
+        what, name, flags, functions = ask[:4]
         table = "%s_ask_%d" % (label, number)
         if not has(table) or values[table] % 4:
             raise ValueError(stale)
-        at, size = values[table], ASK_TABLE_BYTES[what]
+        at, size = values[table], table_bytes_of(ask)       # since base 82: a sequencer's label behind its 48 bytes
         row = list_at - origin + ASK.size * number
         if bytes(body[row:row + ASK.size]) != ASK.pack(what, size, at) or (row + 8, KIND_WORD, None, at) not in places:
             raise ValueError(stale)
@@ -3268,6 +3501,10 @@ def linked_asks(asks, label, has, values, body, origin, code_end, places):
             addresses[key] = values[function] if function is not None else 0
         words = [addresses.get("shown", 0)] + [addresses[key] for key in ASK_FUNCTIONS[what]]
         expected = KIND_HEAD.pack(size, name.encode("ascii"), flags, words[0]) + struct.pack("<%dI" % (len(words) - 1), *words[1:])
+        if len(ask) > 4 and ask[4].get("label"):            # since base 82
+            expected += ask[4]["label"].encode("ascii").ljust(LABEL_BYTES, b"\0")
+        if len(ask) > 4 and ask[4].get("drum_only"):        # since base 86
+            expected = expected.ljust(SEQ_MORE_AT, b"\0") + struct.pack("<I", SEQ_DRUM_ONLY)
         if len(expected) != size or bytes(body[at - origin:at - origin + size]) != expected:
             raise ValueError(stale)
         for place, address in enumerate(words):
@@ -3474,6 +3711,10 @@ def build3(recipe, target_os, out_dir=None, objects=None, log=print, serve=None)
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % WAVE_MARK)
             if has_wave(asks) and (WAVE_MARK not in needed or (values[label + "_wave"] - origin, KIND_WORD, needed.index(WAVE_MARK), 0) not in places):
                 raise ValueError("The card asks for a wave and the pack does not need %s: a base before 47 would not leave it out" % WAVE_MARK)
+            if has_input(asks) != has(label + "_input"):    # since base 85: the word that names op1f_input_engines_1
+                raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % INPUT_MARK)
+            if has_input(asks) and (INPUT_MARK not in needed or (values[label + "_input"] - origin, KIND_WORD, needed.index(INPUT_MARK), 0) not in places):
+                raise ValueError("The card asks for an input engine and the pack does not need %s: a base before 85 would not leave it out" % INPUT_MARK)
             if has_more(asks) != has(label + "_more"):      # since base 65: the word that names op1f_more_1
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % MORE_MARK)
             if has_more(asks) and (MORE_MARK not in needed or (values[label + "_more"] - origin, KIND_WORD, needed.index(MORE_MARK), 0) not in places):

@@ -1,0 +1,26 @@
+{
+  "id": "vl1field",
+  "author": "dzwerg",
+  "status": "listed",
+  "categories": [
+    "synths",
+    "sequencing"
+  ],
+  "description": "VL-1-inspired synth with retro LCD, 32 presets and a universal OneKey melody sequencer.",
+  "repository": "https://github.com/dzwerg/VL-1-Field",
+  "follow": "master",
+  "path": "field/vl1field.pack",
+  "version": 7,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "field/changes.json"
+  },
+  "manual": {
+    "path": "field/manual.md"
+  },
+  "picture": {
+    "path": "field/catalog.png"
+  }
+}

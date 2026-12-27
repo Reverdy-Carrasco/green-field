@@ -11,8 +11,15 @@
 // before (OP1F_STAGE_OVER_CALLS renders in a second over twice the cost declared and over it and
 // OP1F_STAGE_CYCLES_SPARE) is gone: the declared cost is said in the first frame's line and the period's line counts
 // the renders over it, nothing more. The display thread's line of each engine switched off names its pack in the red
-// box too (op1f_lost_add: OP1F_LOST_BUDGET for the guard's, OP1F_LOST_SLOW for one render's). No engine is given
-// another go before the next start.
+// box too (op1f_lost_add: OP1F_LOST_BUDGET for the guard's, OP1F_LOST_SLOW for one render's). No engine was given
+// another go before the next start until base 85 (below).
+//
+// Base 85: a drum engine switched off, by one render or by the guard, may be given another go from PERFS
+// (op1f_drums_back, module/build_b85_back.h): "until the next start" above means until then or until that go. Its
+// measures and its guard's part are begun anew, the voices handed to it are owed a `reset` and handed over fresh, as a
+// swap hands them, so that it resumes on nothing it held when it went off, and `off` is cleared last. The engine keeps
+// the reason its off line told the red box (`lost`), and the box is told it is back (op1f_lost_back) once for each
+// engine that comes back after its off line was said. Its line says it is back.
 //
 // Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the unit module/build_b64_more.cpp). A table of
 // OP1F_DRUM_VOICES_MORE_BYTES passes the check as one of 48: its tail is the more values unit's to judge. A voice's
@@ -65,6 +72,7 @@
 #include "build_r3_base.h"                              // Base 76: op1f_cards_2, for the pack's name in the red box
 #include "build_b76_guard.h"                            // Base 76: the guard of the unit's whole sound: an engine's part (stand-ins on the PC)
 #include "build_b70_lost.h"                             // Base 76: the red box's reasons, for an engine switched off
+#include "build_b85_back.h"                             // Base 85: op1f_drums_back, an engine switched off given another go
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -174,7 +182,7 @@ extern "C" unsigned op1f_drum_voices_check(const Op1fAsk* ask, const Op1fCardSlo
 enum { NONE = 0, CLEARING = 1, READY = 2, REFUSED = 3 };
 
 struct Budget {
-    volatile u32 off;                                  // switched off until the next start
+    volatile u32 off;                                  // switched off until the next start (Base 85: or its next go)
     u32 off_cycles;                                    // the one render that took more than OP1F_ENGINE_OFF
     volatile u32 off_guard;                            // Base 76: 1 when the guard switched it off (its figures in `guard`)
     Op1fGuardPart guard;                               // Base 76: the engine's part of the guard
@@ -190,6 +198,7 @@ struct Engine {
     volatile u32 renders, sum, most, over;             // this period's: the audio thread writes, the display thread reads and clears masked
     Budget budget;                                     // the audio thread's
     u32 off_said;
+    u32 lost;                                          // Base 85: the red box's reason told at the off line (0 none): the display thread's
 };
 static Engine engines[DRUMS];
 static u32 engine_count;                               // the drum unit's count, taken at the first frame
@@ -246,10 +255,15 @@ static Engine* engine_of_slot(u32 slot, int* number) {
 #define USAGE_SUB(slot, took) ((void)0)
 #endif
 // Base 76: the red box told of an engine switched off, on the display thread (module/build_b70_lost.cpp); on the PC, nothing.
+// Base 85: and told that one is back; on the PC, the harness's LOST_BACK when it names one, else nothing.
 #ifndef OP1F_HOST
 #define LOST_ADD(slot, pack, why) op1f_lost_add(slot, pack, why)
+#define LOST_BACK(slot, why) op1f_lost_back(slot, why)
 #else
 #define LOST_ADD(slot, pack, why) ((void)0)
+#ifndef LOST_BACK
+#define LOST_BACK(slot, why) ((void)(slot), (void)(why))
+#endif
 #endif
 
 // Base 75: how many of a slot's drum engines sound, and the bytes of their voices' memory held now, for the measuring
@@ -292,7 +306,7 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     int number;
     Engine* e = engine_of_slot(self->slot & 7u, &number);
     if (e != 0 && e->budget.guard.tripped != 0 && !e->budget.off) {                 // Base 76: the guard chose it: switched off
-        e->budget.off_guard = 1;                                                    // until the next start, the mark first
+        e->budget.off_guard = 1;                                                    // until the next start (Base 85: or its next go), the mark first
         e->budget.off = 1;
     }
     if (e == 0 || number != self->engine || e->budget.off || e->memory != (u32)READY || self->due) {
@@ -588,12 +602,14 @@ static void say_engines() {
         if (e->budget.off && !e->off_said) {
             e->off_said = 1;
             if (!e->budget.off_guard)
-                op1f_log(1, LOG_FILE, 3, "drum voices: '%s' is switched off until the next start: %u cycles in a render, it declared %u",
+                op1f_log(1, LOG_FILE, 3, "drum voices: '%s' is switched off until PERFS brings it back: %u cycles in a render, it declared %u",
                          e->table->head.name, e->budget.off_cycles, e->cycles);
             else                                                                    // Base 76: the guard's
-                op1f_log(1, LOG_FILE, 6, "drum voices: '%s' is switched off until the next start: the sound ran out of time and it grew or took the most, %u cycles a block in the blocks over, %u before",
+                op1f_log(1, LOG_FILE, 6, "drum voices: '%s' is switched off until PERFS brings it back: the sound ran out of time and it grew or took the most, %u cycles a block in the blocks over, %u before",
                          e->table->head.name, e->budget.guard.tripped, e->budget.guard.from);
-            LOST_ADD(e->card, op1f_cards_2.slots[e->card].card->name, e->budget.off_guard ? (u32)OP1F_LOST_BUDGET : (u32)OP1F_LOST_SLOW);   // Base 76: the red box names its pack
+            u32 why = e->budget.off_guard ? (u32)OP1F_LOST_BUDGET : (u32)OP1F_LOST_SLOW;
+            e->lost = why;                                                          // Base 85: kept for its next go
+            LOST_ADD(e->card, op1f_cards_2.slots[e->card].card->name, why);         // Base 76: the red box names its pack
         }
         if ((unit.frames & ((u32)PERIOD_FRAMES - 1u)) != 0) continue;
         u32 mask, renders, sum, most, over;
@@ -605,6 +621,58 @@ static void say_engines() {
         op1f_log(3, LOG_FILE, 4, "drum voices: '%s' this period: %u renders, %u cycles in all, most %u, %u over %u",
                  e->table->head.name, renders, sum, most, over, e->cycles);
     }
+}
+
+// Base 85: each drum engine that sounds of the pack in card slot `slot` and is switched off is given another go, from
+// PERFS (module/build_b85_back.h), on the display thread. One the guard marked and that has not gone off yet is
+// switched off first, the audio thread's own way, masked, as that thread may come to it meanwhile. Inside the same mask
+// the voices handed to it are handed over fresh, as swap_in hands them: owed a reset when it has one (made at the frame
+// before the voice's next render), their notes' counts taken as seen, so that no voice resumes on what it held when the
+// engine went off and no note begun, let go or cut meanwhile comes as an event. While `off` is set the audio thread
+// renders none of its voices and only reads its budget (voice_render), and the guard writes the engine's part only for
+// the block of its last render, which the re-arm's first word moves it out of, `tripped` last; so its figures and its
+// guard's part are begun anew outside a mask, and `off` is written last. The red box is told once for an engine whose
+// off line named its pack, with that line's reason; one whose line was not said yet was not named, and its line is not
+// said now. A line for each. How many came back.
+extern "C" unsigned op1f_drums_back(unsigned slot) {
+    u32 back = 0, n = engine_count;
+    for (u32 k = 0; k < n && k < (u32)DRUMS; ++k) {
+        Engine* e = &engines[k];
+        if (e->table == 0 || e->card != slot) continue;
+        Budget* b = &e->budget;
+        u32 due = e->table->reset != 0 ? 1u : 0u, mask;
+        MASK_OFF(mask);
+        if (!b->off && b->guard.tripped != 0) {                                     // marked, not rendered since
+            b->off_guard = 1;
+            b->off = 1;
+        }
+        u32 off = b->off;
+        if (off)
+            for (u32 v = 0; v < (u32)VOICES; ++v) {
+                Voice* o = &voices[v];
+                if (o->table == 0 || o->engine != (int)k) continue;                 // never swapped in, or another engine's
+                o->seen_begins = o->begins;
+                o->seen_ends = o->ends;
+                o->seen_cuts = o->cuts;
+                o->fresh = 1;
+                o->due = due;
+            }
+        MASK_ON(mask);
+        if (!off) continue;
+        u32 guard = b->off_guard, why = e->off_said ? e->lost : 0u;
+        b->off_cycles = 0;
+        b->off_guard = 0;
+        e->off_said = 0;
+        e->lost = 0;
+        op1f_guard_rearm(&b->guard);                                                // `tripped` cleared, its measures begun anew
+        BARRIER();
+        b->off = 0;                                                                 // last: the audio thread renders it from here
+        if (why != 0) LOST_BACK(e->card, why);
+        op1f_log(3, LOG_FILE, 7, "drum voices: '%s' is back: given another go after it was switched off %s", e->table->head.name,
+                 guard ? "when the sound ran out of time" : "for one render over its limit");
+        ++back;
+    }
+    return back;
 }
 
 extern "C" void op1f_drum_voices_frame() OP1F_NAMED("op1f_drum_voices_frame");

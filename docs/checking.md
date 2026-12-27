@@ -80,10 +80,10 @@ On every pull request and push to `main`, GitHub Actions runs `.github/workflows
 
 - Full build (`python -I tools/build_all.py`) verified against `packs/built.json`, using the cached open-xy toolchain ([docs/build.md](build.md)).
 - Unit tests (`python -I -m unittest discover -s tools/tests`).
-- Installer checks (`node builder/validate-builder.mjs` without `--stock`, `node builder/validate-devmode.mjs`, and `node builder/validate-install.mjs`).
+- Installer checks (`node builder/validate-builder.mjs` without `--stock`, `node builder/validate-devmode.mjs`, `node builder/validate-install.mjs`, and `node builder/validate-ble.mjs`).
 - Format-only leakage check (`--forms-only`) across the entire tree.
 
-`.github/workflows/helper.yml` runs two lighter jobs without the compiler: Linux runs the unit tests (including macOS/Linux helper tests skipped on Windows) plus `validate-devmode.mjs` and `validate-install.mjs`; macOS runs the helper tests. GitHub Pages deployment depends only on `checks`, so helper job failures do not block site publishing.
+`.github/workflows/helper.yml` runs two lighter jobs without the compiler: Linux runs the unit tests (including macOS/Linux helper tests skipped on Windows) plus `validate-devmode.mjs`, `validate-install.mjs`, and `validate-ble.mjs`; macOS runs the helper tests. GitHub Pages deployment depends only on `checks`, so helper job failures do not block site publishing.
 
 PRs modifying the pack catalog also run `.github/workflows/listing.yml` (`tools/catalog_check.py`) against the previous catalog state and any changed pack files ([docs/catalog.md](catalog.md)).
 

@@ -106,11 +106,14 @@ extern "C" const volatile int* op1f_tape_gain(void) {
 // while it waits or runs, op1f_tape_capture_block answers the track it hears, and the other three stock tracks are
 // set to 0 for this block after the joined functions' product, and tracks 5 to 8 to 0 in op1f_tape_gain's words.
 extern "C" int op1f_tape_capture_block(void) OP1F_NAMED("op1f_tape_capture_block");
+// Base 87: and the recordings a pack has asked to end at a place (module/build_b87_tape_controls.cpp): it changes no gain.
+extern "C" void op1f_tape_controls_block(void) OP1F_NAMED("op1f_tape_controls_block");
 static u32 capture_lowered;                          // the last block's words carry a capture's zeros
 extern "C" void op1f_tape_gain_place(int* word) OP1F_NAMED("op1f_tape_gain_place");
 extern "C" void op1f_tape_gain_place(int* word) {
     BEFORE_READ(word);
     ++op1f_tape_gain_blocks;
+    op1f_tape_controls_block();
     int heard = op1f_tape_capture_block();           // Base 71: -1, or the one stock track a capture hears
     u32 count = op1f_tape_gain_joins;                // once: the functions below it are written
     if (count == 0 && heard < 0) {

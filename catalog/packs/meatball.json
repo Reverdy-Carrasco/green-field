@@ -1,0 +1,24 @@
+{
+  "id": "meatball",
+  "author": "atticusmas",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects"
+  ],
+  "description": "An envelope filter modelled on the Lovetone Meatball's circuit: LP, BP and HP, four ranges, sweep up or down, on a pedal-panel page",
+  "repository": "https://github.com/atticusmas/open-field-meatball",
+  "follow": "beta",
+  "path": "meatball.pack",
+  "version": 4,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/meatball.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "report": "https://github.com/atticusmas/open-field-meatball/issues"
+}

@@ -137,6 +137,8 @@ The base writes its own member `op1f_more` at the top of a synth or drum sound's
 
 Each part is there only while the slot's engine or effect has more values. On load, a part is taken back when its name is the engine or effect the sound rides: each whole number is held to its value's range, and a value the list does not hold (a shorter list, a member that is not a whole number) takes its start. A part whose pack is not installed is kept as loaded and written back unchanged, its `"lfo"` too, so the values and the choice return with the pack. Picking another engine or effect puts its more values at their starts.
 
+From base 89, a preset an engine bundles may hold the member too ([level 9](level-9.md#a-sound-with-an-effect-an-lfo-layer-or-more-values-base-89)).
+
 The unit itself, and a unit without open-field, leave the member as it is; the sound plays without the values.
 
 ## The mark

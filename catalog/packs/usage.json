@@ -1,0 +1,27 @@
+{
+  "id": "usage",
+  "author": "hasis",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "usage: counts the minutes each pack is used and ranks them on a page in settings (PACKS > USAGE). On base 81+ also sound, screen, memory.",
+  "repository": "https://github.com/hasis/field-packs-releases",
+  "path": "packs/usage.pack",
+  "follow": "main",
+  "version": 12,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "usage",
+      "place": "usage"
+    }
+  ],
+  "picture": {
+    "path": "packs/usage/picture.png"
+  },
+  "manual": {
+    "path": "packs/usage/README.md"
+  }
+}

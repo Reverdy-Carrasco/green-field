@@ -1,0 +1,29 @@
+{
+  "id": "seqbank",
+  "author": "hasis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "seqbank: banks of patterns for PATTERN, ENDLESS and FINGER. HELP opens genres of 16; turning loads one as it plays. Save your own.",
+  "repository": "https://github.com/hasis/field-packs-releases",
+  "path": "packs/seqbank.pack",
+  "follow": "beta",
+  "version": 20,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "seqbank",
+      "place": "seqbank"
+    }
+  ],
+  "changes": {
+    "path": "packs/seqbank/changes.json"
+  },
+  "report": "https://github.com/hasis/field-packs-releases/issues",
+  "manual": {
+    "path": "packs/seqbank/MANUAL.md"
+  }
+}

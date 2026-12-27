@@ -5,7 +5,7 @@
   "categories": [
     "sequencing"
   ],
-  "description": "An arpeggiator in two layers: a sparse anchor keeps the pulse, a movement fills the gaps. 47 presets and a swamp of reeds for a page.",
+  "description": "Two-layer arpeggiator: a sparse anchor keeps the pulse, a movement fills the gaps. 52 presets, MORPH calm to wild, self-playing chords.",
   "repository": "https://github.com/JohnnosRepos/op1-field-packs",
   "follow": "main",
   "path": "anchorarp/anchorarp.pack",

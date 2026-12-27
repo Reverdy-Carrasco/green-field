@@ -1,6 +1,113 @@
 {
   "changes": [
     {
+      "version": 88,
+      "release": "0.58",
+      "date": "2026-12-23",
+      "items": [
+        "YOUR SOUND on PERFS (shift + COM, T1, PERFS) is about the sound you're on: PEAK and FREE follow when you switch sounds, without the red knob.",
+        "A heavy synth you played earlier no longer takes room from a light drum. fx train could refuse an effect there with plenty of room left.",
+        "Change or take off a sound's effect and FREE follows within a few seconds. For the wagons of a train, get fx train 35 too.",
+        "Effects that packs run on the master, such as a train there, were counted twice. They count once now, so there's more room than PERFS used to say.",
+        "The red knob on PERFS still starts new peaks, for every sound at once.",
+        "For pack makers: a pack that runs other effects inside its own, as fx train does, says when they change: op1f_sound_effect_new (mark op1f_sound_effect_new_1)."
+      ]
+    },
+    {
+      "version": 87,
+      "release": "0.57",
+      "date": "2026-12-23",
+      "items": [
+        "In disk mode, the folder of a tape with a long name (over 12 letters, or with capitals) now opens that tape. Before, it opened a new, empty one.",
+        "Copied such a folder to your computer before this version? That copy holds the empty tape, not your recording: copy it again, don't put it back.",
+        "Those empty tapes with a shortened name may still be on your unit. Load one to check that it's empty, then delete it.",
+        "An instrument pack adds the sounds its folder is missing, even in a folder that was there before (by hasis). Your own sounds are never written over.",
+        "Using the finger or pattern sequencer for the first time while a long drum sound is being saved no longer stops the unit (found and solved by atticusmas).",
+        "The list of sequencers opens on the one you're using, also when its row shows a label.",
+        "Packs can now work the tape: go to a place, set the loop, stop it, or end a recording while the tape plays on, also one you started.",
+        "For pack makers: op1f_tape_control works the tape (mark op1f_tape_control_1); a sequencer's \"for\" says \"synth\", \"drum\" or \"both\"."
+      ]
+    },
+    {
+      "version": 85,
+      "release": "0.56",
+      "date": "2026-12-21",
+      "items": [
+        "PACKS (shift + COM, T1, PACKS, ALL PACKS): every pack on the unit in one list, with what it is, its version, its maker and its size.",
+        "Press the blue knob on a pack to read its manual on the unit; tap shift twice to come back to the manual you were reading, from any screen.",
+        "Mark packs with the red knob and press T4 to remove them from the unit itself, through the same question as the install page.",
+        "The install page sends each pack's description and manual to your OP-1: the packs already on it show up as updates, press update all.",
+        "No more restart when the sound budget switches something off: a pack's effect on a sound comes back with T3 on its page, as if you had switched it off.",
+        "On PERFS (shift + COM, T1, PERFS), press the red knob where it says PRESS: BACK ON: every part of that pack the budget switched off comes back.",
+        "With fx train 34, the budget switches off only the wagon that went over, not the whole train; hold its knob or use PERFS to couple it again.",
+        "For pack makers: input engines play the live input in the amp's place (op1f_input_engines_1); a host brings back a hosted effect (op1f_rack_back_1)."
+      ]
+    },
+    {
+      "version": 84,
+      "release": "0.55",
+      "date": "2026-12-20",
+      "items": [
+        "New pack: scratch tape gives each of your tapes a draft tape, one tap of the tape key away. It needs this version.",
+        "A full disk no longer empties a tape when you load another one, copy or delete one, open the disk mode or switch off.",
+        "If a red notice says DISK FULL: TAPE NOT SAVED, delete a sound on the unit with that tape still loaded and it's saved by itself. Don't use disk mode.",
+        "If you have 8 tracks, update it to 24 as well: older versions save the tape in their own way, and a full disk can still damage it.",
+        "With many packs on the unit there's more working memory for the big ones, about 21 MB more on a unit with 49 packs.",
+        "For pack makers: your pack can load, make, name, hide and delete tapes, and keep the undo steps across a switch (mark op1f_tape_asks_1).",
+        "For pack makers: a sequencer can play other packs' sequencers as parts of its own (op1f_seq_other, op1f_guest_tick).",
+        "For pack makers: op1f_tape_unsaved says that a file your pack keeps beside a tape isn't saved yet, and the red notice covers it too."
+      ]
+    },
+    {
+      "version": 82,
+      "release": "0.54",
+      "date": "2026-12-17",
+      "items": [
+        "A pack's row in the unit's lists (a sequencer, an effect, a synth or drum engine, an LFO) can show a label its maker picks in place of its name.",
+        "For pack makers: a sequencer, effect, synth engine, LFO layer or drum engine may carry a label, shown in the unit's list in place of its name.",
+        "For pack makers: op1f_usage_of and op1f_usage_all tell your pack what each pack costs (mark op1f_usage_1); seq_ticks counts a sequencer's ticks.",
+        "For pack makers: op1f_memory_request, op1f_memory_ready and op1f_memory_release lend working memory while a feature runs (mark op1f_memory_dynamic_1).",
+        "For pack makers: op1f_memory_page asks for a 1 MiB page; op1f_memory_park frees a block and op1f_memory_resume may get its data back within two seconds."
+      ]
+    },
+    {
+      "version": 81,
+      "release": "0.53",
+      "date": "2026-12-16",
+      "items": [
+        "Maestro 21 gets its undo: hold the sequencer key and press the left arrow to take back a change to your chords, the right arrow to bring it back.",
+        "With maestro 21, a tap on the sequencer key starts and stops the sequencer when you let go; shift + the sequencer key still opens the list.",
+        "For pack makers: op1f_key_pass hands a press your pack took on to the unit later, so a held key can do something new and its tap still works.",
+        "For pack makers: up to four packs that host effects can each run them at up to 32 places of their own instead of 8 (op1f_rack_places)."
+      ]
+    },
+    {
+      "version": 79,
+      "release": "0.52",
+      "date": "2026-12-15",
+      "items": [
+        "Changing tapes with tape recall stutters less: saving a set of sounds no longer holds the screen for a tenth of a second.",
+        "With tape recall 7, a deleted tape's sounds are cleared at the next start. The sounds of the tapes still on the unit are never touched.",
+        "Turning quickly through a sound's effect list with a pack effect in it no longer stops the unit.",
+        "Moving between a sound's pack pages (engine, effect, LFO) no longer flashes the unit's own page in between.",
+        "A pack drum engine can be picked on a dbox sound, and the drum list opens on the engine the sound rides.",
+        "For pack makers: a drum engine learns which drum sounds ride it and can put one on itself.",
+        "For pack makers: op1f_tape_place tells which tapes are on the unit, and a pack can keep files in sub folders of its own."
+      ]
+    },
+    {
+      "version": 77,
+      "release": "0.51",
+      "date": "2026-12-14",
+      "items": [
+        "PERFS opens on the peak: what each part took at its heaviest, so it tells you something even when nothing is playing.",
+        "After a red box, PERFS opens on WHAT HAPPENED: what went off and where, why, how long ago, and what took the sound then.",
+        "YOUR SOUND splits the sound you play: the synth's engine, its FX and LFO, each pack effect, master FX, tape, the rest and what's free.",
+        "The ochre knob steps through the views, a blue click on a pack opens its page with its parts, and red starts the peaks over.",
+        "For pack makers: op1f_sound_free gives the free share PERFS shows, so a pack can refuse only what the unit can't take."
+      ]
+    },
+    {
       "version": 76,
       "release": "0.50",
       "date": "2026-12-13",

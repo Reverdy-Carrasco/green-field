@@ -5,13 +5,13 @@
     "categories":  [
                        "synths"
                    ],
-    "description":  "Two-oscillator analog-style synth for OP-1 Field, three control pages and five factory sounds.",
+    "description":  "Two-oscillator synth with 10 filter modes, native presets, a musical randomizer and five editing pages. Requires Base 65+.",
     "repository":  "https://github.com/dzwerg/analogBEAST-field",
-    "commit":  "d07d5da093568477ee050956693279f3630bdf52",
+    "commit":  "515e99d81799f1aa52d0da82cfc068a1face728b",
     "path":  "analogbeast.pack",
-    "sha256":  "53b7721014ae0c954dc218afe4d58c78fb8bfdda911d797d9926ffdd88d3019b",
-    "bytes":  18432,
-    "version":  100,
+    "sha256":  "c93ad174a0ae01a8659f4c30e7c8f06a15f05c5291a4d3bcc7a15912377650ae",
+    "bytes":  32524,
+    "version":  140,
     "firmware":  "1.7.3",
     "places":  0,
     "needs":  [
@@ -21,6 +21,7 @@
     "folders":  [
 
                 ],
+    "changes":  {"path": "changes.json"},
     "picture":  {
                     "path":  "thumbs/analogbeast.png",
                     "sha256":  "9dae856b85fd7f5947b4bfe9d01a5ef6f50ef3d5e77ffd54c8d4712371c3a841",

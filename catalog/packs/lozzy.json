@@ -5,13 +5,13 @@
   "categories": [
     "effects"
   ],
-  "description": "A low-bitrate MP3-style codec: washy lines, lost and repeated packets, a freeze. After Chase Bliss x Goodhertz Lossy; not affiliated.",
+  "description": "Low-bitrate codec textures, dropped packets and freeze. Inspired by Chase Bliss x Goodhertz Lossy. Independent pack.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "b79cc6b432c09bd78247678acaeb118ac16ac5b5",
+  "commit": "9c2748b533e6e98f26d86258849dc582d26843ac",
   "path": "lozzy/lozzy.pack",
-  "sha256": "883c77044ff77855e38bfe8d1027db00879e7e2772c5a8b8fe6f832059b92409",
-  "bytes": 67068,
-  "version": 1,
+  "sha256": "5196082ac6a045cd4c5301ccb28ad14789ac4024188ca1eae7f721581a76e358",
+  "bytes": 85912,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],

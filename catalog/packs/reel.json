@@ -1,0 +1,36 @@
+{
+  "id": "reel",
+  "author": "graynewetzky",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "Tape instrument inspired by the Mellotron: 11 CC0 instruments, AGE, BLEND, 16 sounds. Copy its sample library from the release ZIP.",
+  "repository": "https://github.com/graynewetzky/reel-op1-field",
+  "commit": "e38a975b73800f05c3ebdb1cb0d6450e00423b78",
+  "path": "dist/reel.pack",
+  "sha256": "8e08c082d5443edf3af5984ff5dabe9990adffd59047e5c22d1d0382d55df0b4",
+  "bytes": 58124,
+  "version": 3,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [
+    {
+      "name": "reel",
+      "place": "reel"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/reel.png",
+    "sha256": "984a26b54b766b9758af876b92c004a3dfceeefe695bae71c9ba63aa9e9bbf1f",
+    "bytes": 7450
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "docs/MANUAL.md"
+  }
+}

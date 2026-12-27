@@ -5,7 +5,8 @@
 // silence while the memory clears, with a reset owed, or when switched off; the swap out giving back the drum sampler's
 // objects and freeing every voice; the hand over to another engine. Base 65: a table of 56 bytes in order; the render
 // handed the 64-byte block with the more values when the more values unit answers some, the 56-byte block when it
-// answers none or the table has no tail; a drum slot's ride told to that unit for a pick, a load and an end. Built for a
+// answers none or the table has no tail; a drum slot's ride told to that unit for a pick, a load and an end. Base 85: an
+// engine switched off brought back (op1f_drums_back): its voices reset and fresh, the red box told back. Built for a
 // 32-bit target, once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/drum_voices_test.cpp -o <out>.js && node <out>.js
 // tools/tests/test_drum_voices.py runs it. VERBOSE=1 prints the base's lines.
@@ -80,6 +81,11 @@ extern "C" unsigned op1f_more_hand(unsigned place, unsigned which, const void* t
     for (unsigned k = 0; k < more_answer; ++k) out[k] = 100 + (int)k;
     return more_answer;
 }
+
+// Base 85: the red box told that an engine is back (op1f_lost_back), kept.
+static unsigned backs, back_slot, back_why;
+static void told_back(unsigned slot, unsigned why) { ++backs; back_slot = slot; back_why = why; }
+#define LOST_BACK(slot, why) told_back(slot, why)
 
 #include "../../../module/build_b63_drum_voices.cpp"
 
@@ -334,6 +340,51 @@ int main() {
     lines = 0;
     op1f_drum_voices_frame();
     CHECK(engines[0].off_said == 1 && lines >= 1);
+    CHECK(masks_open == 0);
+
+    // Base 85: another go (op1f_drums_back, from PERFS). A card slot with nothing off answers 0, tells nothing. A note
+    // begun on voice 2 while tick is off; then tick's card: 1, the red box told back once with the line's reason, one
+    // line; every voice handed to tick owed a reset and fresh, silent until the frame makes the resets, then rendered
+    // again, fresh, the note begun while off not an event.
+    CHECK(engines[0].lost == (u32)OP1F_LOST_SLOW);
+    lines = 0;
+    CHECK(op1f_drums_back(3) == 0 && backs == 0 && lines == 0);
+    ((StartFn)table(2)[3])(object(2), key_words);
+    int resets_before = resets;
+    CHECK(op1f_drums_back(0) == 1);
+    CHECK(engines[0].budget.off == 0 && engines[0].budget.off_cycles == 0 && engines[0].off_said == 0 && engines[0].lost == 0);
+    CHECK(backs == 1 && back_slot == 0 && back_why == (unsigned)OP1F_LOST_SLOW);
+    CHECK(lines == 1 && strstr(last_line, "drum voices: 'tick' is back: given another go after it was switched off for one render") == last_line);
+    CHECK(strlen(last_line) + 40 <= 260);
+    { bool all = true; for (u32 v = 0; v < 8; ++v) all = all && voices[v].due == 1 && voices[v].fresh == 1; CHECK(all); }
+    took = 100; before = renders;
+    render(2);
+    CHECK(renders == before && out[0] == 0);                                  // a reset owed
+    op1f_drum_voices_frame();
+    CHECK(resets == resets_before + 8);
+    render(2);
+    CHECK(renders == before + 1 && seen.events == (u32)OP1F_VOICE_FRESH && out[0] == 1 && out[1] == 1);
+    CHECK(op1f_drums_back(0) == 0 && backs == 1);                             // nothing off now
+    CHECK(masks_open == 0);
+
+    // Base 85: the guard's. Marked and not rendered since: switched off first, then back, the red box not told (no line
+    // of its switch-off was said, none is now), the guard's part re-armed.
+    engines[0].budget.guard.tripped = 7000; engines[0].budget.guard.from = 3000;
+    lines = 0;
+    CHECK(op1f_drums_back(0) == 1 && backs == 1 && lines == 1 && strstr(last_line, "when the sound ran out of time") != 0);
+    CHECK(engines[0].budget.guard.tripped == 0 && engines[0].budget.off == 0 && engines[0].budget.off_guard == 0);
+    op1f_drum_voices_frame();
+    // Marked, then rendered: switched off, its line said at the frame with the guard's reason, then back: told back.
+    engines[0].budget.guard.tripped = 7000;
+    render(2);
+    CHECK(engines[0].budget.off == 1 && engines[0].budget.off_guard == 1);
+    op1f_drum_voices_frame();
+    CHECK(engines[0].off_said == 1 && engines[0].lost == (u32)OP1F_LOST_BUDGET);
+    CHECK(op1f_drums_back(0) == 1 && backs == 2 && back_why == (unsigned)OP1F_LOST_BUDGET && engines[0].budget.off == 0);
+    op1f_drum_voices_frame();
+    before = renders;
+    render(2);
+    CHECK(renders == before + 1);
     CHECK(masks_open == 0);
 
     printf(failures ? "%d failure(s)\n" : "all drum voices cases passed\n", failures);

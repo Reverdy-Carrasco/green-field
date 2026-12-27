@@ -44,6 +44,10 @@ export const ASK_PACE_MS = 250;                     // while the unit asks or ap
 export const SILENT_STATUS_LIMIT = 3;               // three status messages in a row with no answer: the unit does not answer
 export const NOT_READY_TRIES = 10;                  // "not ready" to begin or abort 01: the same message again a second later, at most this many times
 export const MAX_TRIES = 3;                         // sends of one message when status answers and the message does not
+// A fault's kind when it says bytes went missing on the way while a file was sent: a data message with no answer, a
+// piece that arrived short or unreadable, a file the unit's check removed. The page tells a Linux owner about the
+// kernel's MIDI buffer when it sees one (index.html).
+export const FAULT_LOSS = "loss";
 // Just after a start the door answers "not ready" to list, hash and remove: while the unit looks for a change that was
 // cut short, and from base 31 until four seconds after the start's first screen is drawn (some six seconds after the
 // door first answers, on a unit with many packs). Those three act the same twice, so they are asked again every 250 ms, at most this
@@ -710,8 +714,9 @@ export class DoorClient {
   // whether the io travels over Bluetooth (section 18); an io that does not say is USB's
   bluetooth() { return !!this.io && this.io.way === "bluetooth"; }
 
-  fault(text) {
+  fault(text, kind) {
     const f = { at: this.io.now(), text };
+    if (kind) f.kind = kind;
     this.faults.push(f);
     this.onFault(f);
   }
@@ -788,7 +793,7 @@ export class DoorClient {
       return { answer: a, sentAt, at: item.at, number };
     }
     this.counts.lostAnswers++;
-    this.fault("no answer to " + COMMAND_NAMES[command] + " (number " + number + ") within " + this.waitMs / 1000 + " s");
+    this.fault("no answer to " + COMMAND_NAMES[command] + " (number " + number + ") within " + this.waitMs / 1000 + " s", command === CMD.data ? FAULT_LOSS : undefined);
     return null;
   }
 
@@ -1121,18 +1126,21 @@ export class DoorClient {
     const begin = placing ? payloads.place(size, file.sha256, name) : payloads.begin(size, file.sha256, name);
     this.kept.delete(name);
     let phase = "begin", received = 0, checked = 0, tapeShown = false;
+    let unanswered = 0;                                       // the same piece sent with no answer, the unit still at its start
+
     const tapeOff = () => { if (tapeShown && ui.onTape) ui.onTape(false); tapeShown = false; };
     const tapeWait = async () => { tapeShown = true; if (ui.onTape) ui.onTape(true); await this.io.sleep(this.tapeRetryMs); };
     const again = (why) => {
       res.removedRetries++;
       if (res.removedRetries > 2) return false;
-      this.fault(name + ": " + why + "; sending it again from the start");
+      this.fault(name + ": " + why + "; sending it again from the start", FAULT_LOSS);
       phase = "begin"; received = 0; checked = 0;
       return true;
     };
     for (;;) {
       if (this.io.stopped() || wantsStop()) return this.stopTransfer(res, "stopped from the page");
       if (phase === "begin") {
+        unanswered = 0;
         if (res.begins >= 6) return this.fileEnd(res, "failed", "your OP-1 never took the start of it");
         res.begins++;
         const r = await this.xfer(opener, begin);
@@ -1174,11 +1182,23 @@ export class DoorClient {
         if (r.restarting) return this.fileEnd(res, "restarting", "your OP-1 is restarting");
         if (r.lost) {
           const s = r.s;
-          if (s.xState === 4 && s.xName === name) { received = s.xReceived; continue; }
+          if (s.xState === 4 && s.xName === name) {
+            // the unit answers status but not the piece, and has not taken it: its end lost on the way. Under the retry
+            // rule (MAX_TRIES) the open transfer ends with abort and the file stops with "short", as for a short piece.
+            if (s.xReceived === received) {
+              if (++unanswered >= MAX_TRIES) {
+                try { await this.request(CMD.abort, payloads.abort()); } catch (e) { /* the file stops either way */ }
+                throw new DoorError("short", name + ": a piece of " + piece.length + " bytes got no answer from your OP-1, " + unanswered + " times in a row. Bytes are being lost between this computer and your OP-1.");
+              }
+            } else unanswered = 0;
+            received = s.xReceived;
+            continue;
+          }
           if (s.xState === 5 && s.xName === name) { phase = "check"; checked = s.xChecked; continue; }
           phase = "begin"; received = 0;
           continue;
         }
+        unanswered = 0;
         const a = r.answer;
         if (a.status === STATUS.tapeMoves) { await tapeWait(); continue; }
         if (a.status === STATUS.folderNotReady) { tapeOff(); return this.fileEnd(res, "removed", "your OP-1 was being switched off"); }
@@ -1202,6 +1222,7 @@ export class DoorClient {
         if (a.status === STATUS.outOfOrder && a.payload.length === 12) { received = parseData(a.payload).received; continue; }
         if (a.status === STATUS.outOfOrder) { phase = "begin"; received = 0; continue; }
         if (a.status === STATUS.noRoom) return this.fileEnd(res, "removed", "a write on your OP-1 failed");
+        if (a.status === STATUS.unreadable) this.fault(name + ": a piece reached your OP-1 unreadable", FAULT_LOSS);
         return this.fileEnd(res, "failed", "data answered " + statusWords(a.status));
       }
       if (phase === "close") {

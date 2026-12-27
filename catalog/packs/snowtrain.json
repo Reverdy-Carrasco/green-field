@@ -2,6 +2,7 @@
   "id": "snowtrain",
   "author": "hasis",
   "status": "retired",
+  "note": "Its effects are in wagons, on fx train's wagons and in each sound's T3 list.",
   "categories": [
     "effects"
   ],

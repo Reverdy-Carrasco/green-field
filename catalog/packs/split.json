@@ -2,6 +2,9 @@
   "id": "split",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/split/manual.md"
+  },
   "categories": [
     "effects"
   ],
@@ -9,10 +12,13 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/split.pack",
-  "version": 9,
+  "version": 12,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "changes": {
+    "path": "changes/split.json"
+  },
   "picture": {
     "path": "thumbs/split.png"
   }

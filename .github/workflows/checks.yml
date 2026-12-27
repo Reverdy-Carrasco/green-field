@@ -1,5 +1,5 @@
 # The checks a host runs on every pull request and every change to main, with no firmware: the build held to
-# packs/built.json, the tree's own tests, the install page's three checks, and the part of the check before a commit
+# packs/built.json, the tree's own tests, four of the install page's checks, and the part of the check before a commit
 # that needs no firmware.
 #
 # A green run is not the whole check. The check for anything of the firmware in a file needs the maintainer's own copy
@@ -86,6 +86,9 @@ jobs:
 
       - name: The install's plan
         run: node builder/validate-install.mjs
+
+      - name: The page's connection over Bluetooth and USB, against made-up units
+        run: node builder/validate-ble.mjs
 
       - name: The part of the check before a commit that needs no firmware
         run: python -I tools/publish_check.py --forms-only .github builder catalog docs examples hooks linker module packs pictures profiles tools AGENTS.md CLAUDE.md CONTRIBUTING.md LICENSE NOTICE.md README.md THIRD-PARTY.md build.json

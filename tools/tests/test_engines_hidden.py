@@ -1,7 +1,8 @@
 """Step R36: an engine pack's sounds' folder left out of the sound list while the pack is off, on the PC. Two units on
 one disk in memory: the engines unit (module/build_r6d_engines.cpp) writes an engine's sounds and the record
 user/pf/.sounds-<engine> of what it wrote; the hidden-folders unit (module/build_r36_hidden.cpp) reads it at the
-firmware's walk of the sound folders. tools/tests/host/engines_hidden_test.cpp is built once for a 32-bit target and
+firmware's walk of the sound folders. Base 86 (#307): an engine's folder the base did not make, a sound the owner
+deletes over the next starts, and lines of the store user/pf/.engines that do not read, in both units. tools/tests/host/engines_hidden_test.cpp is built once for a 32-bit target and
 run once, every case inside, each a named check this test holds; the first record's lines are held to zlib's CRC-32
 of the files they name. Built with emscripten and node where both are at hand, else with Visual Studio's compiler for
 x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is."""
@@ -86,6 +87,41 @@ CHECKS = [
     "line: one when a walk's result changes",
     "line: a frame during a walk says nothing, the next after it says the walk's",
     "line: the widest under 260 with the logger's prefix",
+    # base 86 (#307): a folder there before the base first listed the engine
+    "empty folder: not listed while the unit's count is not to be had",
+    "empty folder: listed once, in the frame that gives the room",
+    "empty folder: it counts as the base's and gets every sound",
+    "empty folder: left out of the list once the pack is off, as one the base made",
+    "empty folder: with no room nothing is written and it stays unmarked",
+    "not made: a folder the base did not make gets the missing sounds",
+    "not made: what is there is never written over",
+    "not made: the room weighed for the missing sounds alone",
+    "not made: listed once, the version kept, no mark and no record",
+    "not made: never left out of the list",
+    # a sound the owner deletes
+    "deleted: gone for good at the next starts, a folder the base made",
+    "deleted: back once with a new version, a folder the base made",
+    "deleted: gone for good at the next starts, a folder it did not make",
+    "deleted: back once with a new version, a folder it did not make",
+    "deleted: back once when the engine's line did not read, then gone for good",
+    # a line of the store user/pf/.engines that does not read
+    "bad line: the base reads on, the engine after it keeps its line",
+    "bad line: the walk reads on, the folder after it is left out",
+    "bad line: the store written next holds every good line",
+    "bad line: each unit tells the lines passed over once, under 260 with the logger's prefix",
+    "bad line: a last line with no newline is not trusted, those before it count",
+    "bad line: with more lines than the store holds, the registered engine's is kept",
+    "bad line: with more lines than the store holds, the walk reads the last",
+    "bad line: a store past the most read ends there, its first lines count",
+    "bad line: at most one file opened a frame, every one closed",
+    # a store that cannot be written
+    "store fails: tried three times in a start, told once",
+    "store fails: the sounds of the engine whose folder the base made go on, its record too",
+    "store fails: no folder made or written into without its line, the room given back",
+    "store fails: a deleted sound stays gone at the next start, the store failing still",
+    "store fails: at the next start that lands every line is right and the others get their sounds",
+    "store fails: twice, then it lands: all as with no failure, nothing told",
+    "store fails: after the marks landed, none is lost and a deleted sound comes back once at the most",
 ]
 
 

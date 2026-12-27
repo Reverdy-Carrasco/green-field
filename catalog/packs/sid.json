@@ -2,6 +2,9 @@
   "id": "sid",
   "author": "midnightops94",
   "status": "listed",
+  "manual": {
+    "path": "manuals/sid/manual.md"
+  },
   "categories": [
     "synths"
   ],
@@ -9,11 +12,14 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/sid.pack",
-  "version": 11,
+  "version": 12,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
   "picture": {
     "path": "thumbs/sid.png"
+  },
+  "changes": {
+    "path": "changes/sid.json"
   }
 }

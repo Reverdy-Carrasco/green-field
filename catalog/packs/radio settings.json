@@ -1,0 +1,16 @@
+{
+  "id": "radio settings",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Find more stations with auto-seek, force stereo or mono reception : radio settings from the open-field menu.",
+  "repository": "https://github.com/Reverdy-Carrasco/radio-settings",
+  "follow": "main",
+  "path": "out/radio settings.pack",
+  "version": 12,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": []
+}

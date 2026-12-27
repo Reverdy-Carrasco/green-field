@@ -7,11 +7,11 @@
   ],
   "description": "Clip waveforms, cut markers, and live recording in five Tape views, from a taller selected lane to all tracks as big lanes.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "dbce867a49ca12324c94779112228cd8cbc8e26a",
+  "commit": "9df54deb37c476cd60abf14fa781c258bd5b3926",
   "path": "waveforms/waveforms.pack",
-  "sha256": "97fdebc86ac0860e898e01a664e1f10d0e81cab77000dcd4d238567a24b127e0",
-  "bytes": 33628,
-  "version": 4,
+  "sha256": "1ec2a1d9290de52d4d5d060388f50131cdfbe8366f36a97476e87312d0fc8953",
+  "bytes": 35332,
+  "version": 5,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
@@ -29,5 +29,8 @@
   },
   "manual": {
     "path": "waveforms/README.md"
+  },
+  "changes": {
+    "path": "waveforms/release-notes.json"
   }
 }

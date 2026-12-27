@@ -31,11 +31,13 @@ computer: send what it prints to the open-field project.
 Where it runs. Owners use it on Linux and on macOS, with units on OS 1.7.3 and on 1.7.3+1 (bootloaders 1000.1.1 and
 1000.2.0).
 
-On a Mac one thing often stands in the way: ptpcamerad, the system's camera helper, takes an MTP device by itself, and
-the system starts it again when it ends. When, and only when, the Mac refuses to open or claim the unit, the helper
-says one line, ends it with /usr/bin/killall ptpcamerad (never as another user) and tries again, five times. Image
-Capture, Photos, OpenMTP and Android File Transfer hold the unit too: quit them. A Mac may also ask whether Terminal
-may read the Desktop, Documents and Downloads folders: a folder it refuses is passed over in the search.
+On a Mac one thing often stands in the way: the system's camera services, ptpcamerad and icdd (Image Capture's), take
+an MTP device by themselves, and the system starts them again when they end. When, and only when, the Mac refuses to
+open or claim the unit, the helper says one line, ends both with /usr/bin/killall -9 ptpcamerad icdd (never as another
+user; ptpcamerad pays no heed to the plain request to quit) and tries again at once and a tenth of a second later,
+round after round, for about ten seconds in all (the opening and the claim share them). Image Capture, Photos,
+OpenMTP and Android File Transfer hold the unit too: quit them. A Mac may also ask whether Terminal may read the
+Desktop, Documents and Downloads folders: a folder it refuses is passed over in the search.
 
 Two things on Linux can stand in the way, and the helper says which:
   - The computer does not let you open the unit. A udev rule gives the device to the person at the screen. Put the
@@ -119,7 +121,10 @@ WAITING_FOLDER = "user/pkin"                            # where pack files wait:
 PACK_NAME_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')    # a character a file name on the unit cannot have (install.mjs)
 TTY = "/dev/tty"        # where the one question is asked: standard input is the pipe this file came through
 KILLALL = "/usr/bin/killall"
-MAC_TRIES = 5           # how often ptpcamerad is ended and the refused step tried again
+MAC_TRIES = 100         # the rounds of ending the camera services and trying again, for the opening and the claim
+                        # together: about ten seconds
+MAC_PAUSE = 0.1         # the pause in a round, in seconds, between the try at once and the next: launchd starts them
+                        # again within moments
 # What is never shown as it came: the controls C0, DEL and C1, what breaks a line or turns the writing's direction,
 # and half of a surrogate pair.
 NOT_SHOWABLE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
@@ -413,11 +418,21 @@ PERMISSION = ('the unit is connected (bus {bus:03d}, device {address:03d}, produ
 BUSY = ('the desktop\'s file manager holds the unit: it opens an MTP device by itself, and then the helper cannot. '
         'Unmount "OP-1" there (the eject sign beside it in Files), or run gio mount -l to see its mtp:// address '
         'and unmount it with gio mount -u mtp://... (that address); then run the command again')
-HELD_MAC = ('the unit is connected (bus {bus:03d}, device {address:03d}, product id {product:04x}), but another '
-            'program holds it. Quit Image Capture, Photos, OpenMTP and Android File Transfer, run killall ptpcamerad, '
+# The Mac's way when the camera services will not stay away. It ends with the run again: the install page adds its
+# own "Run the line of step 4 again." Once: a second loop would outlive kill %1.
+LOOP_MAC = ('If it stops here again, start this loop once, in this same Terminal window; it ends the camera services '
+            'five times a second until you run kill %1 after the helper has finished:\n'
+            '  ( while true; do killall -9 ptpcamerad icdd 2>/dev/null; sleep 0.2; done ) &\n'
             'then run the command again')
-ENDS_CAMERA_HELPER = ('The Mac refuses the unit: most often its camera helper, ptpcamerad, holds it. '
-                      'The helper ends ptpcamerad now and tries again.')
+HELD_MAC = ('the unit is connected (bus {bus:03d}, device {address:03d}, product id {product:04x}), but another '
+            'program holds it. Quit Image Capture, Photos, OpenMTP and Android File Transfer, then run the command '
+            'again. ' + LOOP_MAC)
+HELD_MAC_ENDED = ('the unit is connected (bus {bus:03d}, device {address:03d}, product id {product:04x}), but another '
+                  'program holds it: the helper ended the camera services ptpcamerad and icdd and tried again for '
+                  'about ten seconds, and the Mac still refused it. Quit Image Capture, Photos, OpenMTP and Android '
+                  'File Transfer, then run the command again. ' + LOOP_MAC)
+ENDS_CAMERA_HELPER = ('The Mac refuses the unit: most often its camera services, ptpcamerad and icdd, hold it. '
+                      'The helper ends them now and keeps trying for about ten seconds.')
 NO_LIBRARY = ('the helper needs the library libusb-1.0, and this computer does not have it. '
               'On Debian and Ubuntu: sudo apt install libusb-1.0-0')
 NO_LIBRARY_MAC = ('the helper needs the library libusb-1.0, and this Mac does not have it. With Homebrew '
@@ -614,11 +629,13 @@ def load_libusb():
     raise DiskError(BAD_LIBRARY_MAC.format(path=will_not_load) if will_not_load else NO_LIBRARY_MAC, 'library')
 
 
-def end_ptpcamerad():
-    """macOS's camera helper, ended: only the user's own, by the system's killall, whatever the PATH says. Its
-    standard input is not the helper's, which may be the pipe this file came through."""
+def end_camera_services():
+    """macOS's camera services, ended: ptpcamerad and icdd (Image Capture's), either of which may hold the unit. Only
+    the user's own, by the system's killall, whatever the PATH says: one call signals every process of either name.
+    -9, since ptpcamerad pays no heed to killall's plain request to quit. Its standard input is not the helper's, which
+    may be the pipe this file came through."""
     with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run([KILLALL, 'ptpcamerad'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        subprocess.run([KILLALL, '-9', 'ptpcamerad', 'icdd'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10)
 
 
@@ -753,7 +770,9 @@ class Usb:
 
     def __init__(self, libusb=None, note=None):
         self.note = note if note is not None else (lambda text: terminal(text, 'Yellow'))
-        self.told = False           # True once the line about ptpcamerad was said
+        self.told = False           # True once the camera services were ended (and the line about them said)
+        self.rounds = MAC_TRIES     # the rounds of ending them left, one budget for the opening and the claim
+        self.gave_up = False        # True when the last opening or claim was still refused once its rounds ran
         self.libusb = libusb if libusb is not None else Libusb()
         self.handle = self.number = None
         try:
@@ -765,8 +784,8 @@ class Usb:
     def _failure(self, code, action):
         """A libusb code as the DiskError the owner reads."""
         if code in (LIBUSB_ACCESS, LIBUSB_BUSY):
-            if MAC:
-                text = HELD_MAC
+            if MAC:     # "ended them for about ten seconds" only for the step the rounds ran for, never for a later one
+                text = HELD_MAC_ENDED if self.gave_up else HELD_MAC
             else:
                 text = PERMISSION if code == LIBUSB_ACCESS else BUSY
             return DiskError(OwnLines(text.format(bus=self.bus, address=self.address, product=self.product)),
@@ -779,17 +798,21 @@ class Usb:
 
     def _retried(self, call):
         """`call` is the opening or the claim, and gives (code, what it got). On a Mac, and only when it is refused,
-        the owner is told once, ptpcamerad is ended, and the call made again: launchd starts ptpcamerad again."""
+        the owner is told once and rounds follow: the camera services are ended, the call made again at once, and if
+        it is still refused, made again after MAC_PAUSE. launchd starts them again, maybe within the pause, and the
+        call has to come between their end and their return. The opening and the claim share MAC_TRIES rounds."""
         result = call()
-        tries = MAC_TRIES if MAC else 0
-        while tries and result[0] in (LIBUSB_ACCESS, LIBUSB_BUSY):
+        while MAC and self.rounds and result[0] in (LIBUSB_ACCESS, LIBUSB_BUSY):
             if not self.told:
                 self.told = True
                 self.note(ENDS_CAMERA_HELPER)
-            end_ptpcamerad()
-            time.sleep(0.3 * SECOND)
+            self.rounds -= 1
+            end_camera_services()
             result = call()
-            tries -= 1
+            if result[0] in (LIBUSB_ACCESS, LIBUSB_BUSY):
+                time.sleep(MAC_PAUSE * SECOND)
+                result = call()
+        self.gave_up = self.told and result[0] in (LIBUSB_ACCESS, LIBUSB_BUSY)
         return result
 
     def _open(self):

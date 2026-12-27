@@ -1,0 +1,25 @@
+{
+  "id": "metro",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Send a phrase down a tiled tunnel. Hold Regen to lift the source material into a rising rush, then release it into the decay.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/metro.pack",
+  "version": 4,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/metro.png"
+  },
+  "manual": {
+    "path": "manuals/metro/manual.md"
+  },
+  "changes": {
+    "path": "changes/metro.json"
+  }
+}

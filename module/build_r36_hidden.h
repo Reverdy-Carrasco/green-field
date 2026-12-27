@@ -7,7 +7,9 @@
 // made (its line in user/pf/.engines holds MADE 1). Written whole by the engines unit, from the display thread, once
 // every sound of the pack's version is in the folder; read by the hidden-folders unit while that engine is not
 // registered, so that the folder is left out of the sound list only while every sound in it is one the base wrote.
-// The store user/pf/.engines keeps its format: an older base reads it as before and never reads a record. Text:
+// The store user/pf/.engines keeps its format: an older base reads it as before and never reads a record. Base 86 (#307):
+// both units read it line by line, pass over a line they cannot read and go on with the next, up to
+// OP1F_STORE_READ_MOST bytes. The record's text:
 //   the first line  the pack's version the record was made at, in hexadecimal, as the store's lines hold it, a space
 //                   and the record's form, OP1F_RECORD_FORM ("2a 1")
 //   every other     SIZE CRC NAME: the file's size in bytes (decimal), the CRC-32 of its bytes (zlib's, eight lowercase
@@ -31,6 +33,7 @@
 #define OP1F_RECORD_PREFIX "user/pf/.sounds-"
 #define OP1F_RECORD_FORM '1'                            // the record's form, after the version and a space
 enum { OP1F_RECORD_LINES = 64, OP1F_RECORD_NAME = 24 };
+enum { OP1F_STORE_READ_MOST = 32768 };                  // the most either unit reads of the store, over four times the base's longest
 
 // zlib's CRC-32, a piece at a time: crc = 0xffffffff, then crc = op1f_crc32_add(crc, bytes, n) for each piece, and the
 // value is crc ^ 0xffffffff (op1f_sample_crc8 of module/build_r17_sample.h is the same for eight bytes).

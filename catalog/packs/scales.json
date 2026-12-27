@@ -5,7 +5,7 @@
   "categories": [
     "sequencing"
   ],
-  "description": "Scale quantizer, extended chord generator and arpeggiator with live keyboard mapping and persistent settings.",
+  "description": "keyboard scale quantizer for playing in-scale melodies + extended chord generator / live chord recognition",
   "repository": "https://github.com/iofthebehodler/scales-open-field",
   "follow": "main",
   "path": "scales.pack",

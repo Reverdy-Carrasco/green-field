@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "packs/clarinet/picture.png"
+  },
+  "manual": {
+    "path": "packs/clarinet/MANUAL.md"
   }
 }

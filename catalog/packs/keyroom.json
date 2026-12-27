@@ -1,0 +1,25 @@
+{
+  "id": "keyroom",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "A roomful of keys: expressive tines, biting reeds, clavinet and grand piano, with physical modelling and model-specific controls.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "follow": "stable",
+  "path": "packs/keyroom.pack",
+  "version": 13,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/keyroom.png"
+  },
+  "manual": {
+    "path": "manuals/keyroom/manual.md"
+  },
+  "changes": {
+    "path": "changes/keyroom.json"
+  }
+}

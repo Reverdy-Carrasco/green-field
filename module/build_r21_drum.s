@@ -55,3 +55,40 @@ op1f_drum_pick_entry:
 op1f_drum_pick_room:
     .space 16
 .size op1f_drum_pick_room, .-op1f_drum_pick_room
+
+/* The entry at the drum list's opening row, 0x8d4f7ba2 (drum_kit_id); R0 the drum slot, R1 the byte to write
+ * (found). With no drum engine registered, the room at once; else op1f_drum_row_do(slot, found), which answers the
+ * engine's row while the sound rides one and calls the room itself otherwise, and back to the caller with its answer
+ * in R0. The registers as at the pick's entry above: R0 and R1 are the function's arguments, R2, R3, P0 to P2 and
+ * ASTAT hold nothing the caller keeps. The stack it takes at its deepest: 0 bytes at rest, 16 on the way through
+ * (RETS and the twelve bytes).
+ */
+.section .text
+.align 2
+
+.global op1f_drum_row_entry
+.type op1f_drum_row_entry, STT_FUNC
+op1f_drum_row_entry:
+    P0.H = op1f_drum_awake;
+    P0.L = op1f_drum_awake;
+    R3 = [P0];
+    CC = R3 == 0;
+    IF !CC JUMP .Lrow_awake;
+    JUMP.L op1f_drum_row_room;              /* at rest: the firmware's own way at once */
+.Lrow_awake:
+    [--SP] = RETS;
+    SP += -12;
+    CALL op1f_drum_row_do;                  /* (slot, found), as they came: answers the row in R0 */
+    SP += 12;
+    RETS = [SP++];
+    RTS;
+.size op1f_drum_row_entry, .-op1f_drum_row_entry
+
+/* The trampoline's room: the fourteen bytes it copies, and eight for the jump back. */
+.section .bss
+.balign 4
+.global op1f_drum_row_room
+.type op1f_drum_row_room, STT_OBJECT
+op1f_drum_row_room:
+    .space 22
+.size op1f_drum_row_room, .-op1f_drum_row_room

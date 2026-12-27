@@ -24,7 +24,7 @@ op1f_card_ping_level:
 .global op1f_card_ping
 .type op1f_card_ping, STT_OBJECT
 op1f_card_ping:
-    .long 0x44524143, 64, 10, 2
+    .long 0x44524143, 64, 10, 3
     .ascii "ping"
     .fill 12, 1, 0
     .long ping_frame
@@ -39,12 +39,12 @@ op1f_card_ping:
 .global op1f_card_ping_asks
 .type op1f_card_ping_asks, STT_OBJECT
 op1f_card_ping_asks:
-    .long 7, 180, op1f_card_ping_ask_0
+    .long 7, 188, op1f_card_ping_ask_0
 .size op1f_card_ping_asks, .-op1f_card_ping_asks
 .global op1f_card_ping_ask_0
 .type op1f_card_ping_ask_0, STT_OBJECT
 op1f_card_ping_ask_0:
-    .long 180
+    .long 188
     .ascii "ping"
     .fill 12, 1, 0
     .long 2
@@ -77,4 +77,6 @@ op1f_card_ping_ask_0:
     .long 0
     .long 100
     .long 30
+    .long 0
+    .long 1
 .size op1f_card_ping_ask_0, .-op1f_card_ping_ask_0

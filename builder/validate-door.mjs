@@ -1452,6 +1452,38 @@ function btBench(unit, io = {}) {
       begins(bl.sent) === 3 && dataOf(bl.sent).length === 3 && lastSent[4] === D.CMD.abort && lossy.xfer === null && !lossy.pkin.has("l.pack"),
     shortErr ? shortErr.kind + ": " + shortErr.message + " " + JSON.stringify({ begins: begins(bl.sent), data: dataOf(bl.sent).length }) : "no error");
 
+  check("over USB: a short piece's faults are marked as a loss (FAULT_LOSS), for the page's Linux words",
+    co.faults.some((f) => f.kind === D.FAULT_LOSS) && cl.faults.some((f) => f.kind === D.FAULT_LOSS));
+
+  // over USB, a link that loses the end of a long message (its F7 among it): the unit never answers the piece, status
+  // says it has not taken it, and the piece goes again; after three in a row with no answer, abort, then "short".
+  // endlessUnit(from, until): the data messages from the from-th to the until-th lose their end.
+  const endlessUnit = (lostFrom, lostUntil = Infinity) => {
+    const u = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 10, tail });
+    const receive = u.receive.bind(u);
+    let nData = 0;
+    u.receive = (m) => {
+      const isData = m[1] === 0x7D && m[4] === D.CMD.data;
+      if (isData) nData++;
+      return isData && m.length > 4096 && nData >= lostFrom && nData <= lostUntil ? [] : receive(m);
+    };
+    return u;
+  };
+  const endOnce = endlessUnit(2, 2), be1 = bench(endOnce), ce1 = new D.DoorClient(be1.io);
+  await ce1.connect();
+  const re1 = await ce1.sendFile({ name: "e.pack", data: fu, sha256: sha(fu) });
+  check("over USB: one piece loses its end: no answer, status, the piece again, the file kept, the fault marked as a loss",
+    re1.kept && dataOf(be1.sent).length === 4 && same(endOnce.pkin.get("e.pack").data, fu) && ce1.faults.some((f) => f.kind === D.FAULT_LOSS && /no answer to data/.test(f.text)) && be1.breaches.length === 0,
+    JSON.stringify({ kept: re1.kept, data: dataOf(be1.sent).length }));
+  const endAlways = endlessUnit(1), be2 = bench(endAlways), ce2 = new D.DoorClient(be2.io);
+  await ce2.connect();
+  let endErr = null;
+  try { await ce2.sendFile({ name: "n.pack", data: fu, sha256: sha(fu) }); } catch (e) { endErr = e; }
+  check("over USB: every piece loses its end: three sends of the first piece, abort, then \"short\" (never sent forever)",
+    endErr instanceof D.DoorError && endErr.kind === "short" && /16384 bytes got no answer from your OP-1, 3 times in a row/.test(endErr.message) &&
+      dataOf(be2.sent).length === 3 && door(be2.sent).at(-1)[4] === D.CMD.abort && endAlways.xfer === null && !endAlways.pkin.has("n.pack"),
+    endErr ? endErr.kind + ": " + endErr.message + " " + JSON.stringify({ data: dataOf(be2.sent).length }) : "no error");
+
   // over Bluetooth: hello 06, the limits held to one packet, the window
   const unit = btUnit({ "base.pack": pack3("base", 5000, 1) });
   const b = btBench(unit), client = new D.DoorClient(b.io);
