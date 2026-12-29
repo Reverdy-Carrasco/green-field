@@ -1,0 +1,25 @@
+{
+  "id": "amp fx",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "The synth engine AMP as a stereo effect, for synth sounds, drum sounds and the master. Same sound, same page, no tuner.",
+  "repository": "https://github.com/Reverdy-Carrasco/amp-fx",
+  "follow": "main",
+  "path": "out/amp-fx.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
